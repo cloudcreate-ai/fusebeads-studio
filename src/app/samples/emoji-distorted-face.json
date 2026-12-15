@@ -5,45 +5,50 @@
     "zh": "🫪 扭曲脸 Emoji"
   },
   "description": {
-    "en": "The viral Unicode 17 Distorted Face (🫪) meme emoji with huge bulging fisheye eyeballs, puffed-out cheeks, and a tiny frozen mouth. Instant conversation starter as a desk magnet or keychain.",
-    "zh": "全网爆火的 Unicode 17 扭曲脸（🫪 Distorted Face）梗图表情！鱼眼般夸张凸出的超大白眼珠、向外鼓胀的脸颊与僵住的小嘴，19×19 精致还原，做成工位冰箱贴或钥匙扣回头率拉满。"
+    "en": "Authentic 21×20 Unicode 17 Distorted Face (🫪) fuse bead pattern quantized from the iconic 0.5x fisheye emoji and hand-polished for crisp vertical pupils, edge-to-edge bulging white eyes, warm glowing forehead, and flushed orange cheeks.",
+    "zh": "由 Unicode 17 扭曲脸（🫪 Distorted Face）高清原图经 CIEDE2000 量化并手工精修的 21×20 拼豆图纸！精准还原贴边撑满两侧的超大 3D 灰边白眼、竖椭圆黑瞳孔、柔和亮黄额头与橘红腮颊。"
   },
   "category": "emoji",
   "difficulty": "intermediate",
   "tags": {
-    "en": ["emoji", "distorted-face", "unicode-17", "meme", "funny", "viral"],
-    "zh": ["表情", "emoji", "扭曲脸", "抽象", "梗图"]
+    "en": ["emoji", "distorted-face", "unicode-17", "fisheye", "meme", "viral"],
+    "zh": ["表情", "emoji", "扭曲脸", "鱼眼", "抽象", "梗图"]
   },
-  "width": 19,
-  "height": 19,
+  "width": 21,
+  "height": 20,
   "defaultPalette": "perler",
   "legend": {
     "K": "#18181B",
+    "B": "#5C3A21",
+    "D": "#8B8D92",
+    "G": "#C4CFD6",
+    "W": "#FFFFFF",
+    "L": "#FEF08A",
     "Y": "#FCE300",
     "S": "#F6A623",
-    "L": "#FEF08A",
-    "W": "#FFFFFF"
+    "O": "#FF6A13"
   },
   "grid": [
-    "......KKKKKKK......",
-    "....KKYYLLYYYKK....",
-    "...KYYLLYYYYYYYK...",
-    "..KYKKKKYYYKKKKYK..",
-    ".KYKWWWWKYKWWWWKYK.",
-    ".KYKWKKWKYKWWWWKSK.",
-    ".KYKWKKWKYKWKKWKSK.",
-    ".KYKWWWWKYKWKKWKSK.",
-    ".KYKWWWWKYKWWWWKSK.",
-    ".KYYKKKKYYYKKKKYSK.",
-    "KYYYYYYYYYYYYYYYSSK",
-    "KYYLLYYYYYYYYYYSSSK",
-    "KYYYYYYYKKKYYYYYSSK",
-    "KYYYYYYKYYYKYYYSSSK",
-    "KYYSSYYYYYYYYYSSSSK",
-    ".KYYSSSSYYYYSSSSSK.",
-    "..KKSSSSSSSSSSSKK..",
-    "....KKKKKKKKKKK....",
-    "..................."
+    ".......SSYYYSS.......",
+    ".....SSYLLLLLYSS.....",
+    "....SYLLLLLLLLLYS....",
+    "...SBBBLLLLLLLBBBS...",
+    "..SBDDGLLLLLLLGDDBS..",
+    "..DDWWWGLLLLLGWWWDD..",
+    ".DGWKKWWGLLLGWWKKWGD.",
+    ".DWWKKWWGYYYGWWKKWWD.",
+    "DGWWKKWWGYYYGWWKKWWGD",
+    "DGWWWWWWGYYYGWWWWWWGD",
+    "DGWWWWWWGYYYGWWWWWWGD",
+    ".DWWWWWGGYYYGGWWWWWD.",
+    ".OGGGGGSSYYYSSGGGGGO.",
+    ".OOSSSSSSYYYSSSSSSOO.",
+    "..OOOSSSSYYYSSSSOOO..",
+    "..OOOOSSSSSSSSSOOOO..",
+    "...OOOSBBBBBBBSOOO...",
+    "....OOSSBBBBBSSOO....",
+    ".....OOSSSSSSSOO.....",
+    ".......OOSSSOO......."
   ],
   "createdAt": "2026-04-11"
 }
