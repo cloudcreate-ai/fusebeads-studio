@@ -42,6 +42,8 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
 
+  const isDesktopApp =
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
   const isZh = locale === 'zh';
 
   useEffect(() => {
@@ -102,7 +104,7 @@ export default function App() {
                     FuseBeads Studio
                   </span>
                   <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-600">
-                    PWA
+                    {isDesktopApp ? 'Desktop' : 'PWA'}
                   </span>
                 </div>
                 <p className="hidden text-[11px] text-zinc-500 sm:block">

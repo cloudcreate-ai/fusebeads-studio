@@ -1,0 +1,3 @@
+# Offline PWA app shell — canonical search pages live at https://fusebeads.io
+User-agent: *
+Disallow: /

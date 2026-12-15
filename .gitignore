@@ -1,4 +1,9 @@
 dist/
 node_modules/
+.wrangler/
 .DS_Store
 *.local
+
+# Tauri Rust build artifacts
+src-tauri/target/
+src-tauri/gen/

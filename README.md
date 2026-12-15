@@ -1,10 +1,20 @@
 # FuseBeads Studio
 
-Open-source, **100% browser-local & offline-capable PWA** fuse bead pattern maker and cross-brand color converter powering **[FuseBeads.io](https://fusebeads.io)**.
+Open-source, **100% local & offline** fuse bead pattern maker and cross-brand color converter powering **[FuseBeads.io](https://fusebeads.io)**.
 
-Zero accounts, zero server uploads, zero ads — run it locally, install it to your desktop/tablet as an offline PWA, or import its core engine directly into your own web app.
+Zero accounts, zero server uploads, zero ads — use it instantly as an installable **Offline PWA**, download a **Standalone Desktop App** (macOS / Windows / Linux via Tauri v2), or embed its core engine in your own app.
 
-[Live Online Version & Free Pattern Library (FuseBeads.io)](https://fusebeads.io)
+---
+
+## Use It Without Installing Code
+
+### Option 1 — Instant Offline PWA (Desktop, iPad, Phone)
+Open **[studio.fusebeads.io](https://studio.fusebeads.io)** in Chrome, Edge, or Safari and click **"Install App"** (or **Add to Dock / Home Screen**). Once installed, it runs in its own app window and works completely offline.
+
+### Option 2 — Standalone Desktop Installer (macOS / Windows / Linux)
+Download the latest `.dmg`, `.exe` / `.msi`, or `.AppImage` / `.deb` installer directly from **[GitHub Releases](https://github.com/cloudcreate-ai/fusebeads-studio/releases)** — double-click to install, no browser or Node.js required.
+
+*(Looking for free structured bead patterns, Emoji templates & ironing guides? Visit **[FuseBeads.io](https://fusebeads.io)**.)*
 
 ---
 
@@ -15,54 +25,67 @@ Zero accounts, zero server uploads, zero ads — run it locally, install it to y
 - **5-State Visual & Ironing Preview**: Switch seamlessly between **Grid**, **Raw Beads**, **Light Melt**, **Medium Melt**, and **Flat Melt** to preview the finished melted craft before ironing.
 - **1:1 Physical Scale**: Toggle on-screen **1:1 Real Size (2.6mm / 5mm)** preview and export **1:1 tiled A4 Printable PDFs** with a 50 mm calibration ruler so you can place clear pegboards directly on top.
 - **Practical Craft Workflows**:
-  - **My Colors Stash**: Save the bead codes you actually own (persisted in `localStorage`) and restrict conversion to your stash.
+  - **My Colors Stash**: Save the bead codes you actually own (`localStorage`) and restrict conversion to your stash.
   - **1-Click Clear Bead Reinforcement**: Automatically add/remove translucent Clear beads (`P19` / `S00` / `H19` / `T1`) around fragile hairclips, window paper-cuts, and keychain ears.
   - **Pegboard Presets**: `14×14`, `29×29`, `52×52`, `58×58`, plus craft presets (`20×8` hairclip, `29×9` mini couplet, `20×20` coaster).
   - **Pixel Editor & Shortcuts**: Draw (`B`), Erase (`E`), Bucket Fill (`G`), Global Color Replace (`R`), Eyedropper (`I`), Horizontal Flip, Reference Tracing Overlay, and Undo/Redo (`Ctrl/Cmd+Z/Y`).
 - **Multiple Exports**: High-DPI PNG with BOM, editable vector SVG, 1:1 physical-scale A4 PDF, and portable JSON project save/load.
 - **Cross-Brand Color Converter**: Instant CIEDE2000 ΔE substitute lookup across Perler, Artkal, Hama, and MARD.
-- **Offline PWA + Bilingual UI**: Full English & 中文 interface with offline Service Worker caching.
-
----
-
-## Run Locally / Install as Desktop PWA
-
-Requires **Node.js 20+** and **pnpm** (or npm).
-
-```bash
-git clone https://github.com/cloudcreate-ai/fusebeads-studio.git
-cd fusebeads-studio
-pnpm install
-pnpm dev
-```
-
-Open `http://localhost:5173` in your browser.
-
-### Build Production Offline PWA
-
-```bash
-pnpm build
-pnpm preview
-```
-
-In Chrome / Edge / Safari, click **"Install App"** (or the address-bar install icon) to install **FuseBeads Studio** as a standalone offline desktop or mobile app.
+- **Bilingual UI**: Full English & 中文 interface.
 
 ---
 
 ## Architecture (Shared Single Core)
 
-This repository is structured into 3 cleanly separated layers so both the standalone offline PWA and [FuseBeads.io](https://fusebeads.io) share the exact same single source of truth:
-
 ```text
 src/
-├── core/        # Framework-free TypeScript engine (palettes, CIEDE2000, image converter, canvas renderer, PNG/SVG/PDF exporters)
+├── core/        # Framework-free TypeScript engine (palettes, CIEDE2000, converter, canvas renderer, PNG/SVG/PDF exporters)
 ├── studio/      # Reusable React UI components (<BeadStudio />, <PatternTracker />, <ColorMatcher />)
-└── app/         # Standalone offline Vite + PWA shell & bundled sample patterns
+└── app/         # Standalone offline PWA & desktop UI shell + bundled sample patterns
+src-tauri/       # Lightweight Tauri v2 native desktop shell (~8-12 MB installers)
 ```
 
-### Subpath Exports
+---
 
-Other projects (including `fusebeads.io`) can consume this repo directly via Git dependency without publishing to npm:
+## Development & Building Locally
+
+Requires **Node.js 20+** and **pnpm**.
+
+```bash
+git clone https://github.com/cloudcreate-ai/fusebeads-studio.git
+cd fusebeads-studio
+pnpm install
+```
+
+### Web / Offline PWA
+```bash
+pnpm dev        # Hot-reload dev server (http://localhost:5173)
+pnpm test       # Run Vitest core engine unit tests
+pnpm build      # Build offline PWA into dist/
+pnpm preview    # Preview installable PWA locally (http://localhost:4173)
+```
+
+### Native Desktop App (Tauri v2)
+Requires the [Rust toolchain](https://rustup.rs/) installed:
+
+```bash
+pnpm desktop:dev     # Launch native desktop window with hot reload
+pnpm desktop:build   # Build native installer (.dmg / .exe / .AppImage)
+```
+
+### Publishing a Desktop Release
+Tag a release and push to GitHub — GitHub Actions automatically builds macOS (Apple Silicon & Intel), Windows, and Linux installers and creates a draft Release:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+---
+
+## Consuming as a Shared Dependency
+
+Other projects (including `fusebeads.io`) can consume the shared engine and studio components directly via Git dependency:
 
 ```json
 {
@@ -73,18 +96,12 @@ Other projects (including `fusebeads.io`) can consume this repo directly via Git
 ```
 
 Available entrypoints:
-- `@fusebeads/studio/core` — pure color math, palettes, image conversion, canvas drawing, and exporters
-- `@fusebeads/studio/palettes` — bead color datasets (`perler`, `artkal`, `hama`, `mard`)
-- `@fusebeads/studio/studio` — `<BeadStudio />`, `<PatternTracker />`, `<ColorMatcher />`
-
----
-
-## Contributing Palettes or Improvements
-
-Pull requests are welcome! To add a new bead brand or refine color hex calibrations, edit or add a JSON palette under `src/core/palettes/` and register it in `src/core/palettes/index.ts`.
+- `@fusebeads/studio/core`
+- `@fusebeads/studio/palettes`
+- `@fusebeads/studio/studio`
 
 ---
 
 ## License
 
-[MIT](./LICENSE) © FuseBeads.io Contributors
+[MIT](./LICENSE) © 2026 cloudcreate.ai
