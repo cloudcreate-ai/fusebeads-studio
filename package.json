@@ -1,0 +1,40 @@
+{
+  "name": "@fusebeads/studio",
+  "version": "0.1.0",
+  "description": "Open-source, 100% browser-local & offline PWA fuse bead pattern maker, CIEDE2000 color matcher, and core engine powering FuseBeads.io.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://fusebeads.io",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cloudcreate-ai/fusebeads-studio.git"
+  },
+  "exports": {
+    "./core": "./src/core/index.ts",
+    "./palettes": "./src/core/palettes/index.ts",
+    "./studio": "./src/studio/index.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jspdf": "^3.0.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0",
+    "workbox-window": "^7.4.1"
+  }
+}

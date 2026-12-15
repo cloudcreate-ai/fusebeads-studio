@@ -1,0 +1,49 @@
+{
+  "slug": "craft-papercut-lamb-window",
+  "title": {
+    "en": "🐑 Folk Paper-Cut Lamb Window Art",
+    "zh": "🐑 红白剪纸萌羊窗花"
+  },
+  "description": {
+    "en": "A traditional folk-art paper-cut lamb window sticker using crimson red, pure white, blush pink, and Clear reinforcement beads. Looks stunning taped to glass windows or as a fridge magnet!",
+    "zh": "极具东方非遗韵味的红白剪纸小羊窗花！红底镂空云纹花瓣搭配粉腮萌羊，只需 4 色即可拼出高级感满满的玻璃贴/冰箱贴。"
+  },
+  "category": "practical",
+  "difficulty": "intermediate",
+  "tags": {
+    "en": ["paper-cut", "window-art", "lamb", "folk-art", "lunar-new-year", "practical"],
+    "zh": ["窗花", "剪纸", "小羊", "冰箱贴", "国风", "实用手作"]
+  },
+  "width": 21,
+  "height": 19,
+  "defaultPalette": "perler",
+  "legend": {
+    "R": "#D9272E",
+    "W": "#FFFFFF",
+    "P": "#F5A6B8",
+    "K": "#18181B",
+    "T": "#E8F1F8"
+  },
+  "grid": [
+    "....RRR.......RRRR...",
+    "...RWWWR....RRWRWWR..",
+    "..RWWWWWWRRRWWWRRWWR.",
+    "..RWWKWWWWWWWWWRRWWR.",
+    ".RWWPWWWWWWWWWWRRWR..",
+    ".RWWWWWWRRRWWWRRRR...",
+    "..RWWWRRRRRRRRRRRRT..",
+    "...RRRRWWWRWWWRRRRT..",
+    "...RRRWWRWRRWWRRRRT..",
+    "..RRRWWWRRRWWWRRRRT..",
+    "..RRRRWRWWWRWRRRRRT..",
+    "..RRRWWRWWWRWWRRRRT..",
+    "..RRRWWWRRRWWWRRRRT..",
+    "...RRRRRRRRRRRRRRT...",
+    "...RRRTRR..RRTRRR....",
+    "...RRR.RR..RR.RRR....",
+    "...RRR.RR..RR.RRR....",
+    "...RRR........RRR....",
+    "....................."
+  ],
+  "createdAt": "2026-04-12"
+}

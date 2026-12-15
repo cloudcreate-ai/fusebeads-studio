@@ -1,0 +1,49 @@
+{
+  "slug": "emoji-distorted-face",
+  "title": {
+    "en": "🫪 Distorted Face Emoji",
+    "zh": "🫪 扭曲脸 Emoji"
+  },
+  "description": {
+    "en": "The viral Unicode 17 Distorted Face (🫪) meme emoji with huge bulging fisheye eyeballs, puffed-out cheeks, and a tiny frozen mouth. Instant conversation starter as a desk magnet or keychain.",
+    "zh": "全网爆火的 Unicode 17 扭曲脸（🫪 Distorted Face）梗图表情！鱼眼般夸张凸出的超大白眼珠、向外鼓胀的脸颊与僵住的小嘴，19×19 精致还原，做成工位冰箱贴或钥匙扣回头率拉满。"
+  },
+  "category": "emoji",
+  "difficulty": "intermediate",
+  "tags": {
+    "en": ["emoji", "distorted-face", "unicode-17", "meme", "funny", "viral"],
+    "zh": ["表情", "emoji", "扭曲脸", "抽象", "梗图"]
+  },
+  "width": 19,
+  "height": 19,
+  "defaultPalette": "perler",
+  "legend": {
+    "K": "#18181B",
+    "Y": "#FCE300",
+    "S": "#F6A623",
+    "L": "#FEF08A",
+    "W": "#FFFFFF"
+  },
+  "grid": [
+    "......KKKKKKK......",
+    "....KKYYLLYYYKK....",
+    "...KYYLLYYYYYYYK...",
+    "..KYKKKKYYYKKKKYK..",
+    ".KYKWWWWKYKWWWWKYK.",
+    ".KYKWKKWKYKWWWWKSK.",
+    ".KYKWKKWKYKWKKWKSK.",
+    ".KYKWWWWKYKWKKWKSK.",
+    ".KYKWWWWKYKWWWWKSK.",
+    ".KYYKKKKYYYKKKKYSK.",
+    "KYYYYYYYYYYYYYYYSSK",
+    "KYYLLYYYYYYYYYYSSSK",
+    "KYYYYYYYKKKYYYYYSSK",
+    "KYYYYYYKYYYKYYYSSSK",
+    "KYYSSYYYYYYYYYSSSSK",
+    ".KYYSSSSYYYYSSSSSK.",
+    "..KKSSSSSSSSSSSKK..",
+    "....KKKKKKKKKKK....",
+    "..................."
+  ],
+  "createdAt": "2026-04-11"
+}

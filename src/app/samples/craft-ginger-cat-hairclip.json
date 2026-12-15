@@ -1,0 +1,40 @@
+{
+  "slug": "craft-ginger-cat-hairclip",
+  "title": {
+    "en": "🎀 Lying Ginger Cat Hairclip",
+    "zh": "🎀 趴趴橘猫发夹贴片"
+  },
+  "description": {
+    "en": "A cute lounging tabby ginger cat sized specifically for 5cm–6cm metal alligator or BB hairclips (5.2 × 2.3 cm in 2.6mm mini beads). Fast to batch-craft as gifts for friends!",
+    "zh": "专为 5cm~6cm 鸭嘴夹 / BB 夹设计的趴趴大橘猫发夹贴片（2.6mm 豆成品约 5.2×2.3cm），配粉嫩腮红与竖起小尾巴，10 分钟一颗，最适合批量做好送小姐妹。"
+  },
+  "category": "practical",
+  "difficulty": "beginner",
+  "tags": {
+    "en": ["hairclip", "cat", "ginger-cat", "gift", "2.6mm-mini", "practical"],
+    "zh": ["发夹", "橘猫", "趴趴猫", "送礼", "2.6mm迷你豆", "实用手作"]
+  },
+  "width": 20,
+  "height": 9,
+  "defaultPalette": "perler",
+  "legend": {
+    "K": "#5C3A21",
+    "E": "#18181B",
+    "O": "#F6A623",
+    "D": "#FF6A13",
+    "W": "#FFFFFF",
+    "P": "#F5A6B8"
+  },
+  "grid": [
+    "..KK..KK........KK..",
+    ".KOOKKOOK......KOOK.",
+    ".KODODODKKKKKK..KOK.",
+    "KOOOOOOOOOOODOK.KOK.",
+    "KOEOOWOEOOOODOKKOOK.",
+    "KPWWWWWWOOOOOOODOK..",
+    ".KWWWWWWOOOOOOOOK...",
+    ".KWWKKWWKKKKKKWWK...",
+    "..KK..KK......KK...."
+  ],
+  "createdAt": "2026-04-12"
+}

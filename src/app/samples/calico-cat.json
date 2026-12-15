@@ -1,0 +1,48 @@
+{
+  "slug": "calico-cat",
+  "title": {
+    "en": "Kawaii Calico Cat",
+    "zh": "软萌三花猫"
+  },
+  "description": {
+    "en": "A cozy sitting calico cat with orange and dark brown patches, rosy cheeks, and a cute pink nose. Fits easily on a single 29x29 pegboard.",
+    "zh": "可爱的坐姿三花小猫，橘色与深棕花斑搭配粉嫩腮红，单块 29×29 标准豆板即可轻松完成，非常适合做钥匙扣或冰箱贴。"
+  },
+  "category": "animals",
+  "difficulty": "beginner",
+  "tags": {
+    "en": ["cat", "kawaii", "pet", "keychain", "single-board"],
+    "zh": ["猫咪", "三花猫", "萌宠", "钥匙扣", "单板新手"]
+  },
+  "width": 17,
+  "height": 17,
+  "defaultPalette": "perler",
+  "legend": {
+    "K": "#18181B",
+    "W": "#FFFFFF",
+    "O": "#FF7A1A",
+    "B": "#5C3A21",
+    "P": "#F5A6B8",
+    "C": "#F3E5AB"
+  },
+  "grid": [
+    "..KK.........KK..",
+    ".KOOK.......KBBK.",
+    ".KOPOKKKKKKKBPBK.",
+    ".KOOOWWWWWWOBBBK.",
+    ".KOOWWWWWWWOBBBK.",
+    ".KWWWWWWWWWWWBBK.",
+    "KWWWWWWWWWWWWWWWK",
+    "KWWWKWWWWWWWKWWWK",
+    "KWWPPWWWKWWWPPWWK",
+    "KWWWWWWPWWPWWWWWK",
+    ".KWWWWWWWWWWWWWK.",
+    "..KKWWWWWWWWWKK..",
+    "...KOOWWWWWWBBK..",
+    "...KOOWWWWWWWBK..",
+    "...KWWWWWWWWWWK..",
+    "...KWWKWWWWKWWK..",
+    "....KK......KK..."
+  ],
+  "createdAt": "2026-04-01"
+}
