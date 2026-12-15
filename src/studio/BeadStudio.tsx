@@ -52,7 +52,9 @@ import {
 import { exportPatternPng } from '../core/export-png';
 import { exportPatternSvg } from '../core/export-svg';
 import { exportTrueScalePdf } from '../core/export-pdf';
+import { emitStudioToast, saveExportFile } from '../core/save-file';
 import type { Locale } from '../core/types';
+import ExportToast from './ExportToast';
 
 type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg';
 
@@ -938,15 +940,16 @@ export default function BeadStudio({
       codes: cells.map((c) => (c ? c.code : null)),
       exportedAt: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
+    const safeName = title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-') || 'pattern';
+    const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
+    void saveExportFile({
+      filename: `${safeName}.fusebeads.json`,
+      bytes,
+      mimeType: 'application/json',
+      filterName: 'FuseBeads Project (JSON)',
+      extensions: ['json'],
+      locale,
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-') || 'pattern'}.fusebeads.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleImportProjectJson = (file: File) => {
@@ -976,9 +979,21 @@ export default function BeadStudio({
               code ? pal.colorMap[code] ?? null : null
             )
           );
+          emitStudioToast(
+            isZh ? `已导入工程文件：${file.name}` : `Loaded project ${file.name}`,
+            'success'
+          );
+        } else {
+          emitStudioToast(
+            isZh ? '文件格式无效，请选择 .fusebeads.json 工程文件' : 'Invalid project file format',
+            'error'
+          );
         }
       } catch {
-        // Ignore
+        emitStudioToast(
+          isZh ? '读取工程文件失败' : 'Failed to read project JSON',
+          'error'
+        );
       }
     };
     reader.readAsText(file);
@@ -2175,6 +2190,7 @@ export default function BeadStudio({
           </div>
         </div>
       </aside>
+      <ExportToast />
     </div>
   );
 }

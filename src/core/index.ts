@@ -7,3 +7,4 @@ export * from './canvas-draw';
 export * from './export-png';
 export * from './export-svg';
 export * from './export-pdf';
+export * from './save-file';

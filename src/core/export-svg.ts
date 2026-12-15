@@ -2,6 +2,7 @@ import type { BeadColor, BrandId } from './palettes';
 import { getPalette } from './palettes';
 import { getContrastText } from './color';
 import { computeBomFromCells, type BeadRenderMode } from './pattern';
+import { saveExportFile } from './save-file';
 import type { Locale } from './types';
 
 export interface ExportSvgOptions {
@@ -24,7 +25,7 @@ function esc(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function exportPatternSvg(options: ExportSvgOptions): void {
+export async function exportPatternSvg(options: ExportSvgOptions): Promise<boolean> {
   const {
     title,
     width,
@@ -166,15 +167,19 @@ export function exportPatternSvg(options: ExportSvgOptions): void {
 
   parts.push('</svg>');
 
-  const blob = new Blob([parts.join('\n')], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
   const safeName = (title || 'fusebeads-pattern')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
     .replace(/^-|-$/g, '');
-  link.download = `${safeName || 'pattern'}-${brand}-${renderMode}.svg`;
-  link.href = url;
-  link.click();
-  URL.revokeObjectURL(url);
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.svg`;
+  const bytes = new TextEncoder().encode(parts.join('\n'));
+
+  return saveExportFile({
+    filename,
+    bytes,
+    mimeType: 'image/svg+xml;charset=utf-8',
+    filterName: 'SVG Vector Image',
+    extensions: ['svg'],
+    locale,
+  });
 }

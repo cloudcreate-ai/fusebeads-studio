@@ -5,3 +5,4 @@ export {
 } from './BeadStudio';
 export { default as PatternTracker, type PatternTrackerProps } from './PatternTracker';
 export { default as ColorMatcher, type ColorMatcherProps } from './ColorMatcher';
+export { default as ExportToast } from './ExportToast';

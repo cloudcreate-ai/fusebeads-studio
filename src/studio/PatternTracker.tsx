@@ -23,6 +23,7 @@ import { exportPatternSvg } from '../core/export-svg';
 import { exportTrueScalePdf } from '../core/export-pdf';
 import type { Locale } from '../core/types';
 import type { StudioTrackEventFn } from './BeadStudio';
+import ExportToast from './ExportToast';
 
 export interface PatternTrackerProps {
   pattern: FuseBeadPattern;
@@ -697,6 +698,7 @@ export default function PatternTracker({
           })}
         </div>
       </div>
+      <ExportToast />
     </div>
   );
 }

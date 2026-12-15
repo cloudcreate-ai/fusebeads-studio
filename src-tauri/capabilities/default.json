@@ -3,5 +3,9 @@
   "identifier": "default",
   "description": "Default desktop capabilities for FuseBeads Studio",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "opener:default"
+  ]
 }

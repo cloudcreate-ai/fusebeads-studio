@@ -2,6 +2,7 @@ import type { BeadColor, BrandId } from './palettes';
 import { getPalette } from './palettes';
 import { drawBeadCell, getNeighbors } from './canvas-draw';
 import { computeBomFromCells, computeGridStats, type BeadRenderMode } from './pattern';
+import { saveExportFile } from './save-file';
 import type { Locale } from './types';
 
 export interface ExportPngOptions {
@@ -16,7 +17,7 @@ export interface ExportPngOptions {
   locale: Locale;
 }
 
-export function exportPatternPng(options: ExportPngOptions): void {
+export async function exportPatternPng(options: ExportPngOptions): Promise<boolean> {
   const {
     title,
     width,
@@ -51,7 +52,7 @@ export function exportPatternPng(options: ExportPngOptions): void {
   canvas.width = canvasW;
   canvas.height = canvasH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvasW, canvasH);
@@ -194,12 +195,24 @@ export function exportPatternPng(options: ExportPngOptions): void {
   ctx.textAlign = 'right';
   ctx.fillText('Generated with FuseBeads Studio · fusebeads.io', canvasW - padX, canvasH - 18);
 
-  const link = document.createElement('a');
   const safeName = (title || 'fusebeads-pattern')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
     .replace(/^-|-$/g, '');
-  link.download = `${safeName || 'pattern'}-${brand}-${renderMode}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.png`;
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png')
+  );
+  if (!blob) return false;
+
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return saveExportFile({
+    filename,
+    bytes,
+    mimeType: 'image/png',
+    filterName: 'PNG Image',
+    extensions: ['png'],
+    locale,
+  });
 }

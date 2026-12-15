@@ -2,6 +2,7 @@ import type { BeadColor, BrandId } from './palettes';
 import { getPalette } from './palettes';
 import { getContrastText, hexToRgb } from './color';
 import { computeBomFromCells } from './pattern';
+import { saveExportFile } from './save-file';
 import type { Locale } from './types';
 
 export interface ExportPdfOptions {
@@ -14,9 +15,9 @@ export interface ExportPdfOptions {
   locale: Locale;
 }
 
-export async function exportTrueScalePdf(options: ExportPdfOptions): Promise<void> {
+export async function exportTrueScalePdf(options: ExportPdfOptions): Promise<boolean> {
   const { jsPDF } = await import('jspdf');
-  const { title, width, height, brand, cells, beadSizeMm } = options;
+  const { title, width, height, brand, cells, beadSizeMm, locale } = options;
   const palette = getPalette(brand);
   const { totalBeads, bom } = computeBomFromCells(cells);
 
@@ -196,5 +197,15 @@ export async function exportTrueScalePdf(options: ExportPdfOptions): Promise<voi
   doc.text('Generated with FuseBeads Studio · https://fusebeads.io', marginX, pageH - 10);
 
   const fileSlug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'pattern';
-  doc.save(`${fileSlug}-${brand}-${beadSizeMm}mm-1to1.pdf`);
+  const filename = `${fileSlug}-${brand}-${beadSizeMm}mm-1to1.pdf`;
+  const pdfBytes = new Uint8Array(doc.output('arraybuffer'));
+
+  return saveExportFile({
+    filename,
+    bytes: pdfBytes,
+    mimeType: 'application/pdf',
+    filterName: 'PDF Document',
+    extensions: ['pdf'],
+    locale,
+  });
 }

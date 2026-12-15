@@ -8,6 +8,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { Locale } from '../core/types';
+import { isTauriDesktop, openExternalUrl } from '../core/save-file';
 import { BeadStudio, ColorMatcher } from '../studio';
 import { SAMPLE_PATTERNS } from './sample-patterns';
 
@@ -42,8 +43,7 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
 
-  const isDesktopApp =
-    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  const isDesktopApp = isTauriDesktop();
   const isZh = locale === 'zh';
 
   useEffect(() => {
@@ -72,11 +72,26 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
 
+    // Route external http(s) links to system browser when running inside Tauri Desktop
+    const onDocumentClick = (e: MouseEvent) => {
+      if (!isTauriDesktop()) return;
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (href && (href.startsWith('https://') || href.startsWith('http://'))) {
+        e.preventDefault();
+        void openExternalUrl(href);
+      }
+    };
+    document.addEventListener('click', onDocumentClick);
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onAppInstalled);
+      document.removeEventListener('click', onDocumentClick);
     };
   }, []);
 
