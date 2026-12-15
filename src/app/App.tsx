@@ -10,6 +10,7 @@ import {
 import type { Locale } from '../core/types';
 import { isTauriDesktop, openExternalUrl } from '../core/save-file';
 import { BeadStudio, ColorMatcher } from '../studio';
+import { trackStudioEvent } from './analytics';
 import { SAMPLE_PATTERNS } from './sample-patterns';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -65,6 +66,7 @@ export default function App() {
     const onAppInstalled = () => {
       setInstalled(true);
       setInstallPrompt(null);
+      trackStudioEvent('pwa_install', { locale });
     };
 
     window.addEventListener('online', onOnline);
@@ -209,6 +211,7 @@ export default function App() {
             locale={locale}
             libraryPatterns={SAMPLE_PATTERNS}
             defaultPatternSlug="calico-cat"
+            onTrackEvent={trackStudioEvent}
           />
         ) : (
           <div className="mx-auto max-w-6xl">
