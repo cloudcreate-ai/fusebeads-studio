@@ -60,6 +60,18 @@ export default function PatternTracker({
   } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => setContainerWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const resolved = useMemo(() => resolvePatternForBrand(pattern, brand), [pattern, brand]);
   const storageKey = `fusebeads:tracker:${pattern.slug}:${brand}`;
@@ -122,8 +134,15 @@ export default function PatternTracker({
     return 24;
   }, [pattern.width, pattern.height]);
 
-  const cellSize = realScaleMode ? (pdfSize * 96) / 25.4 : baseCellSize;
   const ruler = realScaleMode ? 0 : 26;
+
+  const responsiveCellSize = useMemo(() => {
+    if (containerWidth <= 0) return baseCellSize;
+    const avail = Math.max(160, containerWidth - 28 - ruler);
+    return Math.min(baseCellSize, Math.max(10, Math.floor(avail / Math.max(1, pattern.width))));
+  }, [baseCellSize, containerWidth, ruler, pattern.width]);
+
+  const cellSize = realScaleMode ? (pdfSize * 96) / 25.4 : responsiveCellSize;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -296,9 +315,9 @@ export default function PatternTracker({
   const renderModeTip = getRenderModeTip(renderMode, locale);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="grid gap-5 sm:gap-6 lg:grid-cols-12">
       {/* Left: Interactive Canvas & Controls */}
-      <div className="flex flex-col gap-4 lg:col-span-8">
+      <div className="flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:col-span-8">
         {/* Top Toolbar — Fixed layout so switching preview modes causes ZERO layout shift */}
         <div className="flex flex-col gap-2.5 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs">
           {/* Row 1: Brand Switcher + 1:1 Real Scale */}
@@ -466,8 +485,11 @@ export default function PatternTracker({
           </div>
         </div>
 
-        {/* Canvas Container (pre-sized to prevent pre-hydration CLS jump) */}
-        <div className="bg-pegboard flex items-center justify-center overflow-x-auto rounded-2xl border border-zinc-200 p-4 shadow-inner">
+        {/* Canvas Container (responsive auto-fit on mobile; 1:1 mode scrolls cleanly inside) */}
+        <div
+          ref={containerRef}
+          className="bg-pegboard flex w-full items-center justify-center overflow-x-auto rounded-2xl border border-zinc-200 p-2.5 shadow-inner sm:p-4"
+        >
           <canvas
             ref={canvasRef}
             width={Math.round(ruler + pattern.width * cellSize + 8)}
@@ -475,6 +497,7 @@ export default function PatternTracker({
             style={{
               width: `${Math.round(ruler + pattern.width * cellSize + 8)}px`,
               height: `${Math.round(ruler + pattern.height * cellSize + 8)}px`,
+              maxWidth: realScaleMode ? undefined : '100%',
             }}
             onMouseMove={handleCanvasMove}
             onMouseLeave={() => setHoverInfo(null)}
@@ -590,7 +613,7 @@ export default function PatternTracker({
       </div>
 
       {/* Right: Interactive BOM Checklist */}
-      <div className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs lg:col-span-4">
+      <div className="flex min-w-0 flex-col rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs lg:col-span-4">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-extrabold text-zinc-900">

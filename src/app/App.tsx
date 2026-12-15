@@ -110,9 +110,9 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900">
       {/* Compact Desktop / PWA Header */}
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
           {/* Brand + Offline Badge */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2">
               <img src="/favicon.svg" alt="" className="h-7 w-7 rounded-lg shadow-2xs" />
               <div>
@@ -133,58 +133,30 @@ export default function App() {
             </div>
 
             {isOffline && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                 <WifiOff className="h-3 w-3" />
-                {isZh ? '离线运行中' : 'Offline Ready'}
+                {isZh ? '离线' : 'Offline'}
               </span>
             )}
           </div>
 
-          {/* Primary Workspace Tabs */}
-          <nav className="inline-flex items-center rounded-xl border border-zinc-200 bg-zinc-100/80 p-0.5">
-            <button
-              type="button"
-              onClick={() => setTab('studio')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                tab === 'studio'
-                  ? 'bg-zinc-900 text-white shadow-2xs'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Grid3X3 className="h-3.5 w-3.5" />
-              {isZh ? '拼豆图纸工作台' : 'Pattern Maker'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('colors')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                tab === 'colors'
-                  ? 'bg-zinc-900 text-white shadow-2xs'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <ArrowRightLeft className="h-3.5 w-3.5" />
-              {isZh ? '跨品牌色号转换' : 'Color Converter'}
-            </button>
-          </nav>
-
-          {/* Right Actions: PWA Install + Locale + FuseBeads.io Link */}
-          <div className="flex items-center gap-2">
+          {/* Right Actions (stays top-right on mobile) */}
+          <div className="flex items-center gap-1.5 sm:order-3 sm:gap-2">
             {installPrompt && !installed && (
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700"
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 sm:px-3"
               >
                 <Download className="h-3.5 w-3.5" />
-                {isZh ? '安装到桌面' : 'Install App'}
+                {isZh ? '安装' : 'Install'}
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-700 transition hover:bg-zinc-100"
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-700 transition hover:bg-zinc-100"
               title={isZh ? 'Switch to English' : '切换为中文'}
             >
               <Globe className="h-3.5 w-3.5 text-zinc-500" />
@@ -201,6 +173,34 @@ export default function App() {
               <ExternalLink className="h-3 w-3 text-zinc-400" />
             </a>
           </div>
+
+          {/* Primary Workspace Tabs (full-width clean segmented control on mobile) */}
+          <nav className="order-3 grid w-full grid-cols-2 rounded-xl border border-zinc-200 bg-zinc-100/80 p-0.5 sm:order-2 sm:inline-flex sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setTab('studio')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === 'studio'
+                  ? 'bg-zinc-900 text-white shadow-2xs'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <Grid3X3 className="h-3.5 w-3.5" />
+              {isZh ? '拼豆图纸工作台' : 'Pattern Maker'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('colors')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === 'colors'
+                  ? 'bg-zinc-900 text-white shadow-2xs'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              {isZh ? '跨品牌色号转换' : 'Color Converter'}
+            </button>
+          </nav>
         </div>
       </header>
 

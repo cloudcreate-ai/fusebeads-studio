@@ -80,9 +80,9 @@ export default function ColorMatcher({
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="grid gap-5 sm:gap-6 lg:grid-cols-12">
       {/* Left: Brand Tabs + Searchable Swatch Grid */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs lg:col-span-7">
+      <div className="flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
             {PALETTE_LIST.map((p) => (
@@ -120,7 +120,7 @@ export default function ColorMatcher({
           />
         </div>
 
-        <div className="studio-scroll grid max-h-[500px] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-5">
+        <div className="studio-scroll grid max-h-[460px] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:max-h-[500px] sm:grid-cols-4 md:grid-cols-5">
           {filteredColors.map((c) => {
             const active = c.code === selectedColor.code;
             const textHex = getContrastText(c.hex);
@@ -154,7 +154,7 @@ export default function ColorMatcher({
       </div>
 
       {/* Right: Perceptual Cross-Brand Equivalents */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs lg:col-span-5">
+      <div className="flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-5">
         <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-rose-600 uppercase">
           <ArrowRightLeft className="h-3.5 w-3.5" />
           {isZh ? 'CIEDE2000 感知色差平替结果' : 'CIEDE2000 Perceptual Substitutes'}

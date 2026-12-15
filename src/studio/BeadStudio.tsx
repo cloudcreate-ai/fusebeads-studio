@@ -162,6 +162,7 @@ export default function BeadStudio({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const isPaintingRef = useRef(false);
@@ -639,14 +640,32 @@ export default function BeadStudio({
     if (spotlightCode === fromCode) setSpotlightCode(activeColor.code);
   };
 
-  // Compute canvas pixel geometry (supports free zoom 25%–250% AND true CSS 1:1 physical mm scale!)
+  // Track workbench container width so mobile/tablet canvases fit cleanly without horizontal overflow
+  useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => setContainerWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Compute canvas pixel geometry (supports responsive auto-fit, free zoom 25%–250%, AND true CSS 1:1 physical mm scale!)
   const baseCell = useMemo(() => {
     const maxDim = Math.max(width, height);
-    if (maxDim <= 18) return 28;
-    if (maxDim <= 30) return 22;
-    if (maxDim <= 54) return 15;
-    return 11;
-  }, [width, height]);
+    let ideal = 11;
+    if (maxDim <= 18) ideal = 28;
+    else if (maxDim <= 30) ideal = 22;
+    else if (maxDim <= 54) ideal = 15;
+
+    if (containerWidth > 0) {
+      const avail = Math.max(160, containerWidth - 28 - 24);
+      const fitCell = Math.max(6, Math.floor(avail / Math.max(1, width)));
+      return Math.min(ideal, fitCell);
+    }
+    return ideal;
+  }, [width, height, containerWidth]);
 
   // Standard CSS physical density: 96 CSS px = 25.4 mm => 1 mm ≈ 3.7795 CSS px
   const realScaleCellPx = useMemo(() => (pdfSize * 96) / 25.4, [pdfSize]);
@@ -1047,9 +1066,9 @@ export default function BeadStudio({
   const renderModeTip = getRenderModeTip(renderMode, locale);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-12">
-      {/* LEFT PANEL: Upload, Brand/Stash, Board Presets & Image Fine-Tune */}
-      <aside className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs lg:col-span-3">
+    <div className="grid gap-4 sm:gap-5 lg:grid-cols-12">
+      {/* LEFT PANEL: Upload, Brand/Stash, Board Presets & Image Fine-Tune (below canvas on mobile/tablet!) */}
+      <aside className="order-2 flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs sm:p-4 lg:order-1 lg:col-span-3">
         {/* Image Upload Dropzone + URL Loader */}
         <div
           onDragOver={(e) => {
@@ -1623,8 +1642,42 @@ export default function BeadStudio({
         </div>
       </aside>
 
-      {/* CENTER STAGE: Editor Toolbar + Interactive Canvas + Export Bar */}
-      <section className="flex flex-col gap-3.5 lg:col-span-6">
+      {/* CENTER STAGE: Editor Toolbar + Interactive Canvas + Export Bar (FIRST on mobile/tablet!) */}
+      <section className="order-1 flex min-w-0 flex-col gap-3 sm:gap-3.5 lg:order-2 lg:col-span-6">
+        {/* Mobile & Tablet Quick Upload / Brand Strip above canvas so first screen is immediately actionable */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2 shadow-xs lg:hidden">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {isZh ? '传图转拼豆' : 'Upload Photo'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUrlBar((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              URL
+            </button>
+          </div>
+          <select
+            value={brand}
+            onChange={(e) => handleBrandChange(e.target.value as BrandId)}
+            aria-label={isZh ? '选择拼豆品牌' : 'Select bead brand'}
+            className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none"
+          >
+            {PALETTE_LIST.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id === 'mard' ? 'MARD 2.6mm' : p.id === 'artkal' ? 'Artkal S/C' : p.id === 'hama' ? 'Hama Midi' : 'Perler 5mm'}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Editor Toolbar with Keyboard Shortcuts */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xs">
           <div className="flex flex-wrap items-center gap-1">
@@ -1921,7 +1974,7 @@ export default function BeadStudio({
         {/* Scrollable Workbench Canvas */}
         <div
           ref={canvasContainerRef}
-          className="bg-pegboard studio-scroll flex min-h-[420px] flex-1 items-center justify-center overflow-auto rounded-2xl border border-zinc-200 p-4 shadow-inner"
+          className="bg-pegboard studio-scroll flex min-h-[280px] w-full flex-1 items-center justify-center overflow-auto rounded-2xl border border-zinc-200 p-2.5 shadow-inner sm:min-h-[420px] sm:p-4"
         >
           <canvas
             ref={canvasRef}
@@ -2053,7 +2106,7 @@ export default function BeadStudio({
       </section>
 
       {/* RIGHT PANEL: Active Brush Color Picker & Live BOM with Inline Color Swap */}
-      <aside className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs lg:col-span-3">
+      <aside className="order-3 flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs sm:p-4 lg:col-span-3">
         {/* Brush Swatch Selector */}
         <div>
           <div className="flex items-center justify-between">
