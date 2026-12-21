@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eraser,
   Eye,
@@ -10,24 +15,32 @@ import {
   Flame,
   FlipHorizontal2,
   Grid3X3,
+  Hand,
   ImagePlus,
   Layers,
   Link2,
   Maximize2,
+  Minimize2,
+  MoreHorizontal,
   PaintBucket,
   Palette,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Pipette,
+  Play,
+  Plus,
   Redo2,
   Replace,
-  RotateCcw,
   Ruler,
   ShieldPlus,
-  Sliders,
+  SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Undo2,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -35,7 +48,6 @@ import {
   getClearBead,
   getFilteredColors,
   getPalette,
-  PALETTE_LIST,
   type BeadColor,
   type BrandId,
   type SetFilter,
@@ -50,6 +62,12 @@ import {
   type BeadRenderMode,
   type FuseBeadPattern,
 } from '../core/pattern';
+import {
+  computeBoardGrid,
+  computePatternSignature,
+  computePlayStats,
+  getColorIndicesInSlice,
+} from '../core/play-mode';
 import { exportPatternPng } from '../core/export-png';
 import { exportPatternSvg } from '../core/export-svg';
 import { exportTrueScalePdf } from '../core/export-pdf';
@@ -58,8 +76,19 @@ import type { Locale } from '../core/types';
 import type { BeadPhotoReconstructResult } from '../core/bead-photo-reconstruct';
 import ExportToast from './ExportToast';
 import BeadPhotoImporter from './BeadPhotoImporter';
+import StudioSettingsPopover from './StudioSettingsPopover';
+import ImageTuneDrawer from './ImageTuneDrawer';
+import PlayModePanel from './PlayModePanel';
 
-type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg';
+type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg' | 'pan';
+type WorkspaceMode = 'edit' | 'preview' | 'play';
+type RightTab = 'palette' | 'bom';
+
+interface WakeLockSentinelLike {
+  released: boolean;
+  release: () => Promise<void>;
+  addEventListener?: (type: 'release', listener: () => void) => void;
+}
 
 export type StudioTrackEventFn = (
   eventName: string,
@@ -81,18 +110,14 @@ interface HistorySnapshot {
   cells: Array<BeadColor | null>;
 }
 
-const BOARD_PRESETS = [
-  { label: '14×14', w: 14, h: 14, noteEn: 'Keychain', noteZh: '小挂件' },
-  { label: '29×29', w: 29, h: 29, noteEn: '1×1 Midi', noteZh: '29标准板' },
-  { label: '52×52', w: 52, h: 52, noteEn: '1×1 Mini', noteZh: '52迷你大板' },
-  { label: '58×58', w: 58, h: 58, noteEn: '2×2 Midi', noteZh: '2×2拼大板' },
-];
+const SCREEN_SCALE_KEY = 'fusebeads:screen-scale-factor';
 
-const CRAFT_PRESETS = [
-  { label: '20×8', w: 20, h: 8, noteEn: '5.2cm Clip', noteZh: '发夹 5.2cm', beadMm: 2.6 as const },
-  { label: '29×9', w: 29, h: 9, noteEn: 'Couplet', noteZh: '迷你对联', beadMm: 2.6 as const },
-  { label: '20×20', w: 20, h: 20, noteEn: 'Coaster', noteZh: '杯垫 10cm', beadMm: 5 as const },
-];
+function brandShortLabel(brand: BrandId): string {
+  if (brand === 'mard') return 'MARD';
+  if (brand === 'artkal') return 'Artkal';
+  if (brand === 'hama') return 'Hama';
+  return 'Perler';
+}
 
 export default function BeadStudio({
   locale,
@@ -102,26 +127,35 @@ export default function BeadStudio({
 }: BeadStudioProps) {
   const isZh = locale === 'zh';
 
+  // Workspace mode & responsive chrome state
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('edit');
+  const [rightTab, setRightTab] = useState<RightTab>('palette');
+  const [desktopRightOpen, setDesktopRightOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showImportMenu, setShowImportMenu] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showMoreToolsMenu, setShowMoreToolsMenu] = useState(false);
+
   // Core studio state
   const [title, setTitle] = useState(isZh ? '我的拼豆图纸' : 'My Fuse Bead Pattern');
   const [brand, setBrand] = useState<BrandId>('perler');
   const [setFilter, setSetFilter] = useState<SetFilter>('full');
   const [width, setWidth] = useState(29);
   const [height, setHeight] = useState(29);
-  const [lockAspect, setLockAspect] = useState(true);
+  const [lockAspect] = useState(true);
   const [cells, setCells] = useState<Array<BeadColor | null>>(() =>
     new Array(29 * 29).fill(null)
   );
 
   // My Colors Stash (persisted per brand in localStorage)
   const [ownedCodes, setOwnedCodes] = useState<Set<string>>(new Set());
-  const [showStashManager, setShowStashManager] = useState(false);
-  const [stashPasteText, setStashPasteText] = useState('');
 
-  // Image conversion & fine-tune state
+  // Image conversion & reference underlay/overlay state
   const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
   const [referenceImage, setReferenceImage] = useState<HTMLImageElement | null>(null);
-  const [refOpacity, setRefOpacity] = useState(0); // 0..1
+  const [refOpacity, setRefOpacity] = useState(0);
   const [refLayer, setRefLayer] = useState<'under' | 'over'>('under');
   const [peekingRef, setPeekingRef] = useState(false);
   const [imageAspect, setImageAspect] = useState(1);
@@ -136,7 +170,6 @@ export default function BeadStudio({
   const [bgTolerance, setBgTolerance] = useState(28);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [showUrlBar, setShowUrlBar] = useState(false);
   const [showBeadPhotoModal, setShowBeadPhotoModal] = useState(false);
 
   // Drawing & view state
@@ -145,11 +178,22 @@ export default function BeadStudio({
     getPalette('perler').colors[4]?.code ?? 'P05'
   );
   const [renderMode, setRenderMode] = useState<BeadRenderMode>('grid');
+  const [lastPreviewMode, setLastPreviewMode] = useState<BeadRenderMode>('light-melt');
   const [showCodes, setShowCodes] = useState(true);
   const [boardSplit, setBoardSplit] = useState<29 | 52>(29);
   const [showBoardLines, setShowBoardLines] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [realScaleMode, setRealScaleMode] = useState(false);
+  const [screenScaleFactor, setScreenScaleFactor] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1;
+    try {
+      const saved = Number(localStorage.getItem(SCREEN_SCALE_KEY));
+      if (saved >= 0.7 && saved <= 1.5) return saved;
+    } catch {
+      // ignore
+    }
+    return 1;
+  });
   const [spotlightCode, setSpotlightCode] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
@@ -157,7 +201,16 @@ export default function BeadStudio({
     bead: BeadColor | null;
   } | null>(null);
 
-  // Export state
+  // Play Mode state (board slice, check-off persistence, pan vs tap, wake lock)
+  const [activeBoardIndex, setActiveBoardIndex] = useState<number | null>(null);
+  const [checkedCells, setCheckedCells] = useState<Set<number>>(new Set());
+  const [playPanMode, setPlayPanMode] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const wakeLockSupported =
+    typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+  // Export & DnD state
   const [pdfSize, setPdfSize] = useState<2.6 | 5>(5);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -168,12 +221,14 @@ export default function BeadStudio({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
+  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const refFileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const isPaintingRef = useRef(false);
   const strokeSavedRef = useRef(false);
+  const playDragTargetRef = useRef<boolean | null>(null);
+  const panStartRef = useRef<{ x: number; y: number; sl: number; st: number } | null>(null);
 
   const stashStorageKey = `fusebeads:stash:${brand}`;
 
@@ -191,7 +246,6 @@ export default function BeadStudio({
     } catch {
       // ignore
     }
-    // Seed default starter-24 colors into stash if empty
     const starter = getFilteredColors(brand, 'starter-24').map((c) => c.code);
     setOwnedCodes(new Set(starter));
   }, [brand, stashStorageKey]);
@@ -215,18 +269,13 @@ export default function BeadStudio({
     persistStash(next);
   };
 
-  const applyPastedStashCodes = () => {
-    const pal = getPalette(brand);
-    const tokens = stashPasteText
-      .toUpperCase()
-      .split(/[\s,，;；]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const matched = tokens.filter((t) => Boolean(pal.colorMap[t]));
-    if (matched.length > 0) {
-      persistStash(new Set(matched));
-      setSetFilter('stash');
-      setStashPasteText('');
+  const handleScreenScaleChange = (factor: number) => {
+    const clamped = Math.max(0.7, Math.min(1.5, Math.round(factor * 100) / 100));
+    setScreenScaleFactor(clamped);
+    try {
+      localStorage.setItem(SCREEN_SCALE_KEY, String(clamped));
+    } catch {
+      // ignore
     }
   };
 
@@ -247,6 +296,113 @@ export default function BeadStudio({
     () => computeGridStats(width, height, totalBeads),
     [width, height, totalBeads]
   );
+
+  // Play Mode board grid & signature persistence
+  const boardGrid = useMemo(
+    () => computeBoardGrid(width, height, boardSplit, cells),
+    [width, height, boardSplit, cells]
+  );
+
+  const activeBoardSlice = useMemo(() => {
+    if (workspaceMode !== 'play' || activeBoardIndex === null) return null;
+    return boardGrid.boards[activeBoardIndex] ?? null;
+  }, [workspaceMode, activeBoardIndex, boardGrid]);
+
+  // Clamp activeBoardIndex if grid resized
+  useEffect(() => {
+    if (activeBoardIndex !== null && activeBoardIndex >= boardGrid.totalBoards) {
+      setActiveBoardIndex(null);
+    }
+  }, [activeBoardIndex, boardGrid.totalBoards]);
+
+  const patternSignature = useMemo(
+    () => computePatternSignature(width, height, brand, cells),
+    [width, height, brand, cells]
+  );
+
+  // Restore saved Play Mode progress when pattern changes
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`fusebeads:play:${patternSignature}`);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          setCheckedCells(new Set(arr.filter((n): n is number => typeof n === 'number')));
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    setCheckedCells(new Set());
+  }, [patternSignature]);
+
+  const persistCheckedCells = useCallback(
+    (next: Set<number>) => {
+      setCheckedCells(next);
+      try {
+        const key = `fusebeads:play:${patternSignature}`;
+        if (next.size === 0) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore
+      }
+    },
+    [patternSignature]
+  );
+
+  const playStats = useMemo(
+    () => computePlayStats(width, height, cells, checkedCells, activeBoardSlice),
+    [width, height, cells, checkedCells, activeBoardSlice]
+  );
+
+  // Wake Lock management for Play Mode
+  const releaseWakeLock = useCallback(async () => {
+    const sentinel = wakeLockRef.current;
+    wakeLockRef.current = null;
+    setWakeLockActive(false);
+    if (sentinel && !sentinel.released) {
+      try {
+        await sentinel.release();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    if (!wakeLockSupported) return;
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+      };
+      const sentinel = await nav.wakeLock?.request('screen');
+      if (sentinel) {
+        wakeLockRef.current = sentinel;
+        setWakeLockActive(true);
+        sentinel.addEventListener?.('release', () => {
+          setWakeLockActive(false);
+          wakeLockRef.current = null;
+        });
+      }
+    } catch {
+      setWakeLockActive(false);
+    }
+  }, [wakeLockSupported]);
+
+  const toggleWakeLock = useCallback(() => {
+    if (wakeLockActive) void releaseWakeLock();
+    else void requestWakeLock();
+  }, [wakeLockActive, releaseWakeLock, requestWakeLock]);
+
+  useEffect(() => {
+    if (workspaceMode !== 'play') {
+      void releaseWakeLock();
+    }
+    return () => {
+      void releaseWakeLock();
+    };
+  }, [workspaceMode, releaseWakeLock]);
 
   const pushHistory = useCallback(
     (snapWidth: number, snapHeight: number, snapCells: Array<BeadColor | null>) => {
@@ -327,34 +483,39 @@ export default function BeadStudio({
     bgTolerance,
   ]);
 
-  const applyLoadedImage = useCallback((img: HTMLImageElement, fileTitle: string) => {
-    const aspect = img.width / Math.max(1, img.height);
-    setImageAspect(aspect);
-    setSourceImage(img);
-    setReferenceImage(img);
-    setRefOpacity(0);
-    setTitle(fileTitle);
-    setBrightness(0);
-    setContrast(0);
-    setSaturation(0);
-    setUrlError(null);
+  const applyLoadedImage = useCallback(
+    (img: HTMLImageElement, fileTitle: string) => {
+      const aspect = img.width / Math.max(1, img.height);
+      setImageAspect(aspect);
+      setSourceImage(img);
+      setReferenceImage(img);
+      setRefOpacity(0);
+      setTitle(fileTitle);
+      setBrightness(0);
+      setContrast(0);
+      setSaturation(0);
+      setUrlError(null);
+      setWorkspaceMode('edit');
+      setRenderMode('grid');
 
-    const base = 29;
-    if (aspect >= 1) {
-      const w = Math.min(58, Math.max(14, base));
-      const h = Math.max(8, Math.round(w / aspect));
-      setWidth(w);
-      setHeight(h);
-    } else {
-      const h = Math.min(58, Math.max(14, base));
-      const w = Math.max(8, Math.round(h * aspect));
-      setWidth(w);
-      setHeight(h);
-    }
-    setUndoStack([]);
-    setRedoStack([]);
-    onTrackEvent?.('upload_image', { brand, locale });
-  }, [brand, locale, onTrackEvent]);
+      const base = 29;
+      if (aspect >= 1) {
+        const w = Math.min(58, Math.max(14, base));
+        const h = Math.max(8, Math.round(w / aspect));
+        setWidth(w);
+        setHeight(h);
+      } else {
+        const h = Math.min(58, Math.max(14, base));
+        const w = Math.max(8, Math.round(h * aspect));
+        setWidth(w);
+        setHeight(h);
+      }
+      setUndoStack([]);
+      setRedoStack([]);
+      onTrackEvent?.('upload_image', { brand, locale });
+    },
+    [brand, locale, onTrackEvent]
+  );
 
   const loadImageFile = useCallback(
     (file: File) => {
@@ -376,22 +537,23 @@ export default function BeadStudio({
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const name = trimmed.split('/').pop()?.split('?')[0]?.replace(/\.[^.]+$/, '') || 'web-image';
+      const name =
+        trimmed.split('/').pop()?.split('?')[0]?.replace(/\.[^.]+$/, '') || 'web-image';
       applyLoadedImage(img, name);
-      setShowUrlBar(false);
+      setShowImportMenu(false);
       setImageUrlInput('');
     };
     img.onerror = () => {
       setUrlError(
         isZh
           ? '无法跨域读取该图片链接，请右键复制图片后直接 Ctrl/Cmd+V 粘贴到页面。'
-          : 'This URL blocks cross-origin loading. Right-click copy the image and press Ctrl/Cmd+V instead.'
+          : 'This URL blocks cross-origin loading. Copy the image and press Ctrl/Cmd+V instead.'
       );
     };
     img.src = trimmed;
   };
 
-  // Support pasting an image directly from clipboard (Ctrl+V / Cmd+V)
+  // Paste image directly from clipboard (Ctrl+V / Cmd+V)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -430,9 +592,18 @@ export default function BeadStudio({
     setCells(next.cells);
   }, [redoStack, width, height, cells]);
 
-  // Keyboard shortcuts (B/E/G/I/R + Undo/Redo)
+  // Keyboard shortcuts (B/E/G/I/R/H + Undo/Redo + Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowImportMenu(false);
+        setShowExportMenu(false);
+        setShowMoreToolsMenu(false);
+        setShowSettingsModal(false);
+        setMobileDrawerOpen(false);
+        if (fullscreen) setFullscreen(false);
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -455,15 +626,38 @@ export default function BeadStudio({
       else if (key === 'g') setTool('bucket');
       else if (key === 'r') setTool('replace');
       else if (key === 'i') setTool('eyedropper');
+      else if (key === 'h') setTool('pan');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [handleUndo, handleRedo, fullscreen]);
+
+  const switchWorkspaceMode = (next: WorkspaceMode) => {
+    setWorkspaceMode(next);
+    setShowImportMenu(false);
+    setShowExportMenu(false);
+    setShowMoreToolsMenu(false);
+    if (next === 'edit') {
+      setRenderMode('grid');
+      setActiveBoardIndex(null);
+    } else if (next === 'preview') {
+      setRenderMode(lastPreviewMode === 'grid' ? 'light-melt' : lastPreviewMode);
+      setActiveBoardIndex(null);
+    } else if (next === 'play') {
+      setSourceImage(null);
+      setRenderMode('grid');
+      setShowCodes(true);
+      onTrackEvent?.('enter_play_mode', { brand, width, height, beads: totalBeads });
+    }
+  };
 
   // Switch brand while preserving hand-drawn / forked canvas via CIEDE2000 remap
   const handleBrandChange = (nextBrand: BrandId) => {
     if (nextBrand === brand) return;
-    const nextColors = getFilteredColors(nextBrand, setFilter === 'stash' ? 'full' : setFilter);
+    const nextColors = getFilteredColors(
+      nextBrand,
+      setFilter === 'stash' ? 'full' : setFilter
+    );
     setBrand(nextBrand);
     if (setFilter === 'stash') setSetFilter('full');
     if (nextBrand === 'mard') {
@@ -502,7 +696,9 @@ export default function BeadStudio({
     setHeight(p.height);
     setCells(resolved.cells);
     setSpotlightCode(null);
+    setActiveBoardIndex(null);
     if (resolved.bom[0]) setActiveColorCode(resolved.bom[0].color.code);
+    setShowImportMenu(false);
   };
 
   const handleBlankCanvas = (w: number, h: number) => {
@@ -512,6 +708,7 @@ export default function BeadStudio({
     setHeight(h);
     setCells(new Array(w * h).fill(null));
     setSpotlightCode(null);
+    setActiveBoardIndex(null);
   };
 
   const handleResizeDimensions = (nextW: number, nextH: number) => {
@@ -538,23 +735,14 @@ export default function BeadStudio({
 
   const hasClearBeads = useMemo(() => cells.some((c) => c?.isClear), [cells]);
 
-  /**
-   * One-click Clear Bead Reinforcement Outline:
-   * Surrounds all opaque beads with a 1-bead perimeter of translucent Clear beads
-   * (auto-expanding the canvas by 1 cell on any touching edge) so fragile hairclips,
-   * window paper-cuts, and keychain ears won't snap after ironing.
-   */
   const handleToggleClearOutline = () => {
     setSourceImage(null);
     pushHistory(width, height, cells);
-
-    // If clear beads are already present, clicking strips them cleanly
     if (hasClearBeads) {
       setCells((prev) => prev.map((c) => (c?.isClear ? null : c)));
       return;
     }
 
-    // Check if any bead touches outer border so we pad by 1 cell where needed
     let padTop = 0;
     let padBottom = 0;
     let padLeft = 0;
@@ -601,7 +789,6 @@ export default function BeadStudio({
       for (let x = 0; x < nextW; x++) {
         const idx = y * nextW + x;
         if (expanded[idx]) continue;
-        // Add clear bead if adjacent (4-way) or touching >=2 opaque neighbors diagonally
         let orthoHits = 0;
         let diagHits = 0;
         for (let d = 0; d < dirs.length; d++) {
@@ -641,45 +828,66 @@ export default function BeadStudio({
     if (fromCode === activeColor.code) return;
     setSourceImage(null);
     pushHistory(width, height, cells);
-    setCells((prev) =>
-      prev.map((c) => (c && c.code === fromCode ? activeColor : c))
-    );
+    setCells((prev) => prev.map((c) => (c && c.code === fromCode ? activeColor : c)));
     if (spotlightCode === fromCode) setSpotlightCode(activeColor.code);
   };
 
-  // Track workbench container width so mobile/tablet canvases fit cleanly without horizontal overflow
+  const handleToggleColorDone = (code: string, markDone: boolean) => {
+    const indices = getColorIndicesInSlice(width, height, cells, code, activeBoardSlice);
+    const next = new Set(checkedCells);
+    for (const idx of indices) {
+      if (markDone) next.add(idx);
+      else next.delete(idx);
+    }
+    persistCheckedCells(next);
+  };
+
+  // Track canvas stage size so canvas always scales generously to fill the larger stage!
   useEffect(() => {
     const el = canvasContainerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const update = () => setContainerWidth(el.clientWidth);
+    const update = () => setContainerSize({ w: el.clientWidth, h: el.clientHeight });
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [fullscreen, desktopRightOpen, workspaceMode]);
 
-  // Compute canvas pixel geometry (supports responsive auto-fit, free zoom 25%–250%, AND true CSS 1:1 physical mm scale!)
+  // Visible region (full grid or single board slice in Play Mode)
+  const viewX0 = activeBoardSlice ? activeBoardSlice.x0 : 0;
+  const viewY0 = activeBoardSlice ? activeBoardSlice.y0 : 0;
+  const viewW = activeBoardSlice ? activeBoardSlice.width : width;
+  const viewH = activeBoardSlice ? activeBoardSlice.height : height;
+
   const baseCell = useMemo(() => {
-    const maxDim = Math.max(width, height);
-    let ideal = 11;
-    if (maxDim <= 18) ideal = 28;
-    else if (maxDim <= 30) ideal = 22;
-    else if (maxDim <= 54) ideal = 15;
+    const maxDim = Math.max(viewW, viewH);
+    let ideal = 16;
+    if (maxDim <= 18) ideal = 34;
+    else if (maxDim <= 30) ideal = 26;
+    else if (maxDim <= 54) ideal = 18;
 
-    if (containerWidth > 0) {
-      const avail = Math.max(160, containerWidth - 28 - 24);
-      const fitCell = Math.max(6, Math.floor(avail / Math.max(1, width)));
-      return Math.min(ideal, fitCell);
+    if (containerSize.w > 0) {
+      const availW = Math.max(180, containerSize.w - 32 - 26);
+      const availH =
+        containerSize.h > 140
+          ? Math.max(180, containerSize.h - 68 - 26)
+          : availW;
+      const fitW = Math.floor(availW / Math.max(1, viewW));
+      const fitH = Math.floor(availH / Math.max(1, viewH));
+      return Math.max(7, Math.min(ideal, fitW, fitH));
     }
     return ideal;
-  }, [width, height, containerWidth]);
+  }, [viewW, viewH, containerSize]);
 
-  // Standard CSS physical density: 96 CSS px = 25.4 mm => 1 mm ≈ 3.7795 CSS px
-  const realScaleCellPx = useMemo(() => (pdfSize * 96) / 25.4, [pdfSize]);
+  // True physical scale (96 CSS px = 25.4mm) multiplied by optional user 50mm ruler calibration
+  const realScaleCellPx = useMemo(
+    () => ((pdfSize * 96) / 25.4) * screenScaleFactor,
+    [pdfSize, screenScaleFactor]
+  );
 
   const cellSize = realScaleMode
     ? realScaleCellPx
-    : Math.max(4, Math.round(baseCell * zoom));
+    : Math.max(5, Math.round(baseCell * zoom));
   const ruler = realScaleMode ? 0 : 24;
 
   const handleFitToContainer = useCallback(() => {
@@ -690,12 +898,15 @@ export default function BeadStudio({
       return;
     }
     const availW = Math.max(200, container.clientWidth - 40 - 24);
-    const availH = Math.max(200, container.clientHeight - 40 - 24);
-    const fitCell = Math.min(availW / width, availH / height);
-    const targetZoom = Math.max(0.25, Math.min(2.5, Math.round((fitCell / baseCell) * 100) / 100));
+    const availH = Math.max(200, container.clientHeight - 76 - 24);
+    const fitCell = Math.min(availW / Math.max(1, viewW), availH / Math.max(1, viewH));
+    const targetZoom = Math.max(
+      0.25,
+      Math.min(2.5, Math.round((fitCell / Math.max(1, baseCell)) * 100) / 100)
+    );
     setRealScaleMode(false);
     setZoom(targetZoom);
-  }, [width, height, baseCell]);
+  }, [viewW, viewH, baseCell]);
 
   // Render Studio Canvas
   useEffect(() => {
@@ -705,8 +916,8 @@ export default function BeadStudio({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const logicalW = ruler + width * cellSize + 4;
-    const logicalH = ruler + height * cellSize + 4;
+    const logicalW = ruler + viewW * cellSize + 4;
+    const logicalH = ruler + viewH * cellSize + 4;
 
     canvas.width = logicalW * dpr;
     canvas.height = logicalH * dpr;
@@ -717,65 +928,71 @@ export default function BeadStudio({
     ctx.fillStyle = '#FAFAF9';
     ctx.fillRect(0, 0, logicalW, logicalH);
 
-    // Coordinate numbers (hidden in clean 1:1 real-scale physical preview)
+    // Coordinate numbers (shows global 1-based bead coordinates even when sliced to a single board!)
     if (ruler > 0) {
       ctx.fillStyle = '#71717A';
       ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      for (let x = 0; x < width; x++) {
-        if (x === 0 || (x + 1) % 5 === 0 || x === width - 1) {
-          ctx.fillText(String(x + 1), ruler + x * cellSize + cellSize / 2, ruler / 2);
+      for (let lx = 0; lx < viewW; lx++) {
+        const gx = viewX0 + lx;
+        if (lx === 0 || (gx + 1) % 5 === 0 || lx === viewW - 1) {
+          ctx.fillText(String(gx + 1), ruler + lx * cellSize + cellSize / 2, ruler / 2);
         }
       }
-      for (let y = 0; y < height; y++) {
-        if (y === 0 || (y + 1) % 5 === 0 || y === height - 1) {
-          ctx.fillText(String(y + 1), ruler / 2, ruler + y * cellSize + cellSize / 2);
+      for (let ly = 0; ly < viewH; ly++) {
+        const gy = viewY0 + ly;
+        if (ly === 0 || (gy + 1) % 5 === 0 || ly === viewH - 1) {
+          ctx.fillText(String(gy + 1), ruler / 2, ruler + ly * cellSize + cellSize / 2);
         }
       }
     }
 
-    // Background plate
     ctx.fillStyle = renderMode === 'grid' ? '#FFFFFF' : '#F4F4F5';
-    ctx.fillRect(ruler, ruler, width * cellSize, height * cellSize);
+    ctx.fillRect(ruler, ruler, viewW * cellSize, viewH * cellSize);
 
-    const showUnderlay = Boolean(referenceImage) && refLayer === 'under' && !peekingRef && refOpacity > 0;
-    const showOverlay = Boolean(referenceImage) && (peekingRef || (refLayer === 'over' && refOpacity > 0));
+    const allowRef = workspaceMode !== 'play' && Boolean(referenceImage);
+    const showUnderlay = allowRef && refLayer === 'under' && !peekingRef && refOpacity > 0;
+    const showOverlay = allowRef && (peekingRef || (refLayer === 'over' && refOpacity > 0));
 
-    // Underlay Mode: Reference photo sits UNDER the grid so empty cells stay transparent for tracing!
     if (showUnderlay && referenceImage) {
       ctx.save();
       ctx.globalAlpha = refOpacity;
-      ctx.drawImage(referenceImage, ruler, ruler, width * cellSize, height * cellSize);
+      ctx.drawImage(referenceImage, ruler, ruler, viewW * cellSize, viewH * cellSize);
       ctx.restore();
     }
 
-    // Cells
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const bead = cells[y * width + x];
-        const px = ruler + x * cellSize;
-        const py = ruler + y * cellSize;
+    // Draw beads in visible slice
+    for (let ly = 0; ly < viewH; ly++) {
+      const gy = viewY0 + ly;
+      for (let lx = 0; lx < viewW; lx++) {
+        const gx = viewX0 + lx;
+        const idx = gy * width + gx;
+        const bead = cells[idx];
+        const px = ruler + lx * cellSize;
+        const py = ruler + ly * cellSize;
 
         if (!bead) {
           if (renderMode === 'grid') {
             if (showUnderlay) {
-              // Transparent cell with light tracing gridline so the underlay photo stays crisp
               ctx.strokeStyle = 'rgba(24,24,27,0.16)';
               ctx.lineWidth = 0.5;
               ctx.strokeRect(px + 0.25, py + 0.25, cellSize - 0.5, cellSize - 0.5);
             } else {
-              ctx.fillStyle = (x + y) % 2 === 0 ? '#FFFFFF' : '#F4F4F5';
+              ctx.fillStyle = (gx + gy) % 2 === 0 ? '#FFFFFF' : '#F4F4F5';
               ctx.fillRect(px, py, cellSize, cellSize);
             }
           }
           continue;
         }
 
+        const isChecked = workspaceMode === 'play' && checkedCells.has(idx);
         const dimmed = spotlightCode !== null && bead.code !== spotlightCode;
         ctx.save();
         if (dimmed) ctx.globalAlpha = 0.14;
+        else if (isChecked) ctx.globalAlpha = 0.38;
+
         drawBeadCell(
           ctx,
           bead,
@@ -783,55 +1000,75 @@ export default function BeadStudio({
           py,
           cellSize,
           renderMode,
-          showCodes,
+          showCodes && !isChecked,
           spotlightCode === bead.code,
-          renderMode === 'flat-melt' ? getNeighbors(cells, x, y, width, height) : undefined
+          renderMode === 'flat-melt' ? getNeighbors(cells, gx, gy, width, height) : undefined
         );
         ctx.restore();
+
+        // Crisp Play Mode completion checkmark overlay
+        if (isChecked) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+          ctx.fillRect(px, py, cellSize, cellSize);
+          if (cellSize >= 10) {
+            ctx.strokeStyle = '#065F46';
+            ctx.lineWidth = Math.max(1.5, cellSize * 0.12);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(px + cellSize * 0.24, py + cellSize * 0.52);
+            ctx.lineTo(px + cellSize * 0.43, py + cellSize * 0.72);
+            ctx.lineTo(px + cellSize * 0.76, py + cellSize * 0.30);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
     }
 
-    // Overlay Mode (or Hold-to-Peek): Reference photo sits ON TOP of beads for instant accuracy comparison
     if (showOverlay && referenceImage) {
       ctx.save();
       ctx.globalAlpha = peekingRef ? 0.85 : refOpacity;
-      ctx.drawImage(referenceImage, ruler, ruler, width * cellSize, height * cellSize);
+      ctx.drawImage(referenceImage, ruler, ruler, viewW * cellSize, viewH * cellSize);
       ctx.restore();
     }
 
     // 5-cell & Pegboard divider lines
     if (showBoardLines) {
-      for (let x = 1; x < width; x++) {
-        if (x % boardSplit === 0) {
+      for (let lx = 1; lx < viewW; lx++) {
+        const gx = viewX0 + lx;
+        if (gx % boardSplit === 0) {
           ctx.strokeStyle = '#EF4444';
           ctx.lineWidth = 2;
           ctx.setLineDash([5, 3]);
-        } else if (x % 5 === 0 && renderMode === 'grid') {
-          ctx.strokeStyle = 'rgba(24,24,27,0.24)';
+        } else if (gx % 5 === 0 && renderMode === 'grid') {
+          ctx.strokeStyle = 'rgba(24,24,27,0.22)';
           ctx.lineWidth = 1;
           ctx.setLineDash([]);
         } else continue;
 
         ctx.beginPath();
-        ctx.moveTo(ruler + x * cellSize, ruler);
-        ctx.lineTo(ruler + x * cellSize, ruler + height * cellSize);
+        ctx.moveTo(ruler + lx * cellSize, ruler);
+        ctx.lineTo(ruler + lx * cellSize, ruler + viewH * cellSize);
         ctx.stroke();
       }
 
-      for (let y = 1; y < height; y++) {
-        if (y % boardSplit === 0) {
+      for (let ly = 1; ly < viewH; ly++) {
+        const gy = viewY0 + ly;
+        if (gy % boardSplit === 0) {
           ctx.strokeStyle = '#EF4444';
           ctx.lineWidth = 2;
           ctx.setLineDash([5, 3]);
-        } else if (y % 5 === 0 && renderMode === 'grid') {
-          ctx.strokeStyle = 'rgba(24,24,27,0.24)';
+        } else if (gy % 5 === 0 && renderMode === 'grid') {
+          ctx.strokeStyle = 'rgba(24,24,27,0.22)';
           ctx.lineWidth = 1;
           ctx.setLineDash([]);
         } else continue;
 
         ctx.beginPath();
-        ctx.moveTo(ruler, ruler + y * cellSize);
-        ctx.lineTo(ruler + width * cellSize, ruler + y * cellSize);
+        ctx.moveTo(ruler, ruler + ly * cellSize);
+        ctx.lineTo(ruler + viewW * cellSize, ruler + ly * cellSize);
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -839,12 +1076,17 @@ export default function BeadStudio({
 
     ctx.strokeStyle = '#27272A';
     ctx.lineWidth = 1.25;
-    ctx.strokeRect(ruler, ruler, width * cellSize, height * cellSize);
+    ctx.strokeRect(ruler, ruler, viewW * cellSize, viewH * cellSize);
   }, [
     cells,
     width,
     height,
+    viewX0,
+    viewY0,
+    viewW,
+    viewH,
     cellSize,
+    ruler,
     renderMode,
     showCodes,
     showBoardLines,
@@ -854,20 +1096,42 @@ export default function BeadStudio({
     refOpacity,
     refLayer,
     peekingRef,
+    workspaceMode,
+    checkedCells,
   ]);
 
   const getCellFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = Math.floor((clientX - rect.left - ruler) / cellSize);
-    const y = Math.floor((clientY - rect.top - ruler) / cellSize);
-    if (x < 0 || y < 0 || x >= width || y >= height) return null;
-    return { x, y, idx: y * width + x };
+    const lx = Math.floor((clientX - rect.left - ruler) / cellSize);
+    const ly = Math.floor((clientY - rect.top - ruler) / cellSize);
+    if (lx < 0 || ly < 0 || lx >= viewW || ly >= viewH) return null;
+    const gx = viewX0 + lx;
+    const gy = viewY0 + ly;
+    return { x: gx, y: gy, idx: gy * width + gx };
   };
 
   const applyToolAt = (x: number, y: number, isInitialClick: boolean) => {
     const idx = y * width + x;
+
+    // Play Mode: tap or drag to check/uncheck beads
+    if (workspaceMode === 'play') {
+      const bead = cells[idx];
+      if (!bead) return;
+      if (spotlightCode && bead.code !== spotlightCode) return;
+      if (isInitialClick) {
+        playDragTargetRef.current = !checkedCells.has(idx);
+      }
+      const target = playDragTargetRef.current;
+      if (target === null) return;
+      if (checkedCells.has(idx) === target) return;
+      const next = new Set(checkedCells);
+      if (target) next.add(idx);
+      else next.delete(idx);
+      persistCheckedCells(next);
+      return;
+    }
 
     if (tool === 'pick-bg') {
       const picked = cells[idx];
@@ -888,7 +1152,6 @@ export default function BeadStudio({
       return;
     }
 
-    // Freeze live auto-reconversion once user manually edits pixels
     if (sourceImage) setSourceImage(null);
 
     if (tool === 'pencil' || tool === 'eraser') {
@@ -951,22 +1214,54 @@ export default function BeadStudio({
     }
   };
 
+  const isPanActive =
+    (workspaceMode === 'play' && playPanMode) ||
+    (workspaceMode !== 'play' && tool === 'pan');
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isPanActive) {
+      const el = canvasContainerRef.current;
+      if (el) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        panStartRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          sl: el.scrollLeft,
+          st: el.scrollTop,
+        };
+      }
+      return;
+    }
+    if (workspaceMode === 'preview') return;
+
     e.currentTarget.setPointerCapture(e.pointerId);
     isPaintingRef.current = true;
     strokeSavedRef.current = false;
+    playDragTargetRef.current = null;
     const hit = getCellFromPointer(e.clientX, e.clientY);
     if (hit) applyToolAt(hit.x, hit.y, true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isPanActive && panStartRef.current) {
+      const el = canvasContainerRef.current;
+      if (el) {
+        el.scrollLeft = panStartRef.current.sl - (e.clientX - panStartRef.current.x);
+        el.scrollTop = panStartRef.current.st - (e.clientY - panStartRef.current.y);
+      }
+      return;
+    }
+
     const hit = getCellFromPointer(e.clientX, e.clientY);
     if (!hit) {
       setHoverInfo(null);
       return;
     }
     setHoverInfo({ x: hit.x + 1, y: hit.y + 1, bead: cells[hit.idx] });
-    if (isPaintingRef.current && (tool === 'pencil' || tool === 'eraser')) {
+    if (
+      isPaintingRef.current &&
+      (workspaceMode === 'play' || tool === 'pencil' || tool === 'eraser')
+    ) {
       applyToolAt(hit.x, hit.y, false);
     }
   };
@@ -974,6 +1269,8 @@ export default function BeadStudio({
   const handlePointerUp = () => {
     isPaintingRef.current = false;
     strokeSavedRef.current = false;
+    playDragTargetRef.current = null;
+    panStartRef.current = null;
   };
 
   const handleExportProjectJson = () => {
@@ -986,7 +1283,8 @@ export default function BeadStudio({
       codes: cells.map((c) => (c ? c.code : null)),
       exportedAt: new Date().toISOString(),
     };
-    const safeName = title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-') || 'pattern';
+    const safeName =
+      title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-') || 'pattern';
     const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
     void saveExportFile({
       filename: `${safeName}.fusebeads.json`,
@@ -996,6 +1294,7 @@ export default function BeadStudio({
       extensions: ['json'],
       locale,
     });
+    setShowExportMenu(false);
   };
 
   const handleImportProjectJson = (file: File) => {
@@ -1066,6 +1365,7 @@ export default function BeadStudio({
       });
     } finally {
       setExportingPdf(false);
+      setShowExportMenu(false);
     }
   };
 
@@ -1075,230 +1375,185 @@ export default function BeadStudio({
     label: string;
     shortcut: string;
   }> = [
-    { id: 'pencil', icon: <Pencil className="h-3.5 w-3.5" />, label: isZh ? '画笔' : 'Draw', shortcut: 'B' },
-    { id: 'eraser', icon: <Eraser className="h-3.5 w-3.5" />, label: isZh ? '橡皮' : 'Erase', shortcut: 'E' },
-    { id: 'bucket', icon: <PaintBucket className="h-3.5 w-3.5" />, label: isZh ? '填充' : 'Fill', shortcut: 'G' },
-    { id: 'replace', icon: <Replace className="h-3.5 w-3.5" />, label: isZh ? '全局换色' : 'Swap', shortcut: 'R' },
-    { id: 'eyedropper', icon: <Pipette className="h-3.5 w-3.5" />, label: isZh ? '吸管' : 'Pick', shortcut: 'I' },
+    { id: 'pencil', icon: <Pencil className="h-4 w-4" />, label: isZh ? '画笔' : 'Draw', shortcut: 'B' },
+    { id: 'eraser', icon: <Eraser className="h-4 w-4" />, label: isZh ? '橡皮' : 'Erase', shortcut: 'E' },
+    { id: 'bucket', icon: <PaintBucket className="h-4 w-4" />, label: isZh ? '填充' : 'Fill', shortcut: 'G' },
+    { id: 'replace', icon: <Replace className="h-4 w-4" />, label: isZh ? '换色' : 'Swap', shortcut: 'R' },
+    { id: 'eyedropper', icon: <Pipette className="h-4 w-4" />, label: isZh ? '吸管' : 'Pick', shortcut: 'I' },
+    { id: 'pan', icon: <Hand className="h-4 w-4" />, label: isZh ? '拖动' : 'Pan', shortcut: 'H' },
   ];
 
   const modeButtons: Array<{ id: BeadRenderMode; icon: React.ReactNode; label: string }> = [
-    { id: 'grid', icon: <Grid3X3 className="h-3 w-3" />, label: isZh ? '网格' : 'Grid' },
-    { id: 'beads', icon: <Sparkles className="h-3 w-3" />, label: isZh ? '未烫' : 'Raw' },
-    { id: 'light-melt', icon: <Flame className="h-3 w-3 text-amber-500" />, label: isZh ? '轻融' : 'Light' },
-    { id: 'medium-melt', icon: <Flame className="h-3 w-3 text-orange-500" />, label: isZh ? '半融' : 'Medium' },
-    { id: 'flat-melt', icon: <Flame className="h-3 w-3 text-rose-500" />, label: isZh ? '全融' : 'Flat' },
+    { id: 'grid', icon: <Grid3X3 className="h-3.5 w-3.5" />, label: isZh ? '网格' : 'Grid' },
+    { id: 'beads', icon: <Sparkles className="h-3.5 w-3.5" />, label: isZh ? '未烫' : 'Raw' },
+    { id: 'light-melt', icon: <Flame className="h-3.5 w-3.5 text-amber-500" />, label: isZh ? '轻融' : 'Light' },
+    { id: 'medium-melt', icon: <Flame className="h-3.5 w-3.5 text-orange-500" />, label: isZh ? '半融' : 'Medium' },
+    { id: 'flat-melt', icon: <Flame className="h-3.5 w-3.5 text-rose-500" />, label: isZh ? '全融' : 'Flat' },
   ];
 
   const renderModeTip = getRenderModeTip(renderMode, locale);
 
-  return (
-    <div className="grid gap-4 sm:gap-5 lg:grid-cols-12">
-      {/* LEFT PANEL: Upload, Brand/Stash, Board Presets & Image Fine-Tune (below canvas on mobile/tablet!) */}
-      <aside className="order-2 flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs sm:p-4 lg:order-1 lg:col-span-3">
-        {/* Image Upload Dropzone + URL Loader */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragActive(true);
-          }}
-          onDragLeave={() => setDragActive(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragActive(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file && file.type.startsWith('image/')) loadImageFile(file);
-          }}
-          className={`rounded-xl border-2 border-dashed p-3.5 text-center transition ${
-            dragActive
-              ? 'border-rose-500 bg-rose-50/70'
-              : 'border-zinc-200 bg-zinc-50 hover:border-zinc-300'
-          }`}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) loadImageFile(f);
-              e.target.value = '';
-            }}
-          />
-          <ImagePlus className="mx-auto h-5 w-5 text-rose-500" />
-          <p className="mt-1 text-xs font-bold text-zinc-900">
-            {isZh ? '拖拽、粘贴或上传图片转拼豆' : 'Drop, paste, or upload any image'}
-          </p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            {isZh ? '100% 浏览器本地处理，绝不上传' : '100% browser-local · never uploaded'}
-          </p>
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-zinc-800"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {isZh ? '选图' : 'Upload'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBeadPhotoModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
-              title={
-                isZh
-                  ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
-                  : 'Reconstruct an exact pattern from a finished fuse-bead photo'
-              }
-            >
-              <Camera className="h-3.5 w-3.5" />
-              {isZh ? '实物转图纸' : 'Bead Photo'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowUrlBar((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              URL
-            </button>
-          </div>
+  // Reusable Right Panel content (shared between Desktop sidebar, Tablet slide-over, and Mobile Bottom Sheet!)
+  const renderInspectorBody = () => {
+    if (workspaceMode === 'play') {
+      return (
+        <PlayModePanel
+          locale={locale}
+          playStats={playStats}
+          boardGrid={boardGrid}
+          activeBoardIndex={activeBoardIndex}
+          boardSplit={boardSplit}
+          onSelectBoard={(idx) => setActiveBoardIndex(idx)}
+          onToggleBoardSplit={() => setBoardSplit((b) => (b === 29 ? 52 : 29))}
+          spotlightCode={spotlightCode}
+          onToggleSpotlight={(code) => setSpotlightCode(code)}
+          onToggleColorDone={handleToggleColorDone}
+          onResetProgress={() => persistCheckedCells(new Set())}
+          wakeLockSupported={wakeLockSupported}
+          wakeLockActive={wakeLockActive}
+          onToggleWakeLock={toggleWakeLock}
+          realScaleMode={realScaleMode}
+          pdfSize={pdfSize}
+          screenScaleFactor={screenScaleFactor}
+          onToggleRealScale={() => setRealScaleMode((v) => !v)}
+          onChangePdfSize={(mm) => setPdfSize(mm)}
+          onChangeScreenScaleFactor={handleScreenScaleChange}
+        />
+      );
+    }
 
-          {showUrlBar && (
-            <div className="mt-2.5 space-y-1.5 text-left">
-              <div className="flex gap-1">
-                <input
-                  type="url"
-                  value={imageUrlInput}
-                  onChange={(e) => setImageUrlInput(e.target.value)}
-                  placeholder="https://.../image.png"
-                  className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-zinc-900"
-                />
-                <button
-                  type="button"
-                  onClick={loadImageFromUrl}
-                  className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600"
-                >
-                  {isZh ? '载入' : 'Load'}
-                </button>
-              </div>
-              {urlError && <p className="text-[10px] leading-snug text-rose-600">{urlError}</p>}
-            </div>
-          )}
-        </div>
-
-        {/* Pattern Name */}
-        <div>
-          <label className="text-[11px] font-bold text-zinc-500 uppercase">
-            {isZh ? '图纸名称' : 'Pattern Title'}
-          </label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 outline-none focus:border-zinc-900 focus:bg-white"
-          />
-        </div>
-
-        {/* Brand + Starter Kit + My Stash */}
-        <div className="space-y-2 border-t border-zinc-100 pt-3">
-          <div className="text-[11px] font-bold text-zinc-500 uppercase">
-            {isZh ? '拼豆品牌与色库范围' : 'Brand & Owned Stash'}
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {PALETTE_LIST.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleBrandChange(p.id)}
-                className={`rounded-lg px-2 py-1.5 text-xs font-bold transition ${
-                  brand === p.id
-                    ? 'bg-zinc-900 text-white'
-                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-                }`}
-              >
-                {p.id === 'mard'
-                  ? 'MARD 2.6mm'
-                  : p.id === 'artkal'
-                    ? 'Artkal S/C'
-                    : p.id === 'hama'
-                      ? 'Hama Midi'
-                      : 'Perler 5mm'}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 pt-0.5">
-            {(
-              [
-                { id: 'full', en: 'All', zh: '全色卡' },
-                { id: 'starter-24', en: '24 Kit', zh: '24新手' },
-                { id: 'stash', en: `Stash (${ownedCodes.size})`, zh: `豆库(${ownedCodes.size})` },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setSetFilter(s.id);
-                  if (s.id === 'stash') setShowStashManager(true);
-                }}
-                className={`rounded-lg border px-1.5 py-1 text-[11px] font-semibold transition ${
-                  setFilter === s.id
-                    ? 'border-rose-500 bg-rose-50 text-rose-700'
-                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
-                }`}
-              >
-                {isZh ? s.zh : s.en}
-              </button>
-            ))}
-          </div>
-
-          {/* My Colors Stash Manager */}
+    return (
+      <div className="flex h-full flex-col">
+        {/* Clean 2-Tab Switcher: Palette vs BOM */}
+        <div className="mb-3 grid grid-cols-2 rounded-xl bg-zinc-100 p-0.5 text-xs font-bold">
           <button
             type="button"
-            onClick={() => setShowStashManager((v) => !v)}
-            className="flex w-full items-center justify-between rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+            onClick={() => setRightTab('palette')}
+            className={`rounded-lg py-1.5 transition ${
+              rightTab === 'palette'
+                ? 'bg-white text-zinc-900 shadow-2xs'
+                : 'text-zinc-500 hover:text-zinc-900'
+            }`}
           >
-            <span className="inline-flex items-center gap-1.5">
-              <Palette className="h-3.5 w-3.5 text-rose-500" />
-              {isZh ? '管理我的豆库 (My Colors)' : 'Manage My Colors Stash'}
-            </span>
-            <span>{showStashManager ? '▲' : '▼'}</span>
+            {isZh ? '色板选色' : 'Palette'}
           </button>
+          <button
+            type="button"
+            onClick={() => setRightTab('bom')}
+            className={`rounded-lg py-1.5 transition ${
+              rightTab === 'bom'
+                ? 'bg-white text-zinc-900 shadow-2xs'
+                : 'text-zinc-500 hover:text-zinc-900'
+            }`}
+          >
+            {isZh ? `物料单 (${bom.length})` : `Bead List (${bom.length})`}
+          </button>
+        </div>
 
-          {showStashManager && (
-            <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
-              <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-500">
+        {rightTab === 'palette' ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            {/* Active Brush Card */}
+            <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-6 w-6 shrink-0 rounded-lg border border-black/15 shadow-2xs"
+                  style={{ backgroundColor: activeColor.hex }}
+                />
+                <div className="min-w-0">
+                  <div className="font-mono text-xs font-extrabold text-zinc-900">
+                    {activeColor.code}
+                  </div>
+                  <div className="truncate text-[11px] text-zinc-500">
+                    {activeColor.name[locale]}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(true)}
+                className="shrink-0 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] font-bold text-zinc-700 hover:bg-zinc-100"
+              >
+                {brandShortLabel(brand)} ▾
+              </button>
+            </div>
+
+            {/* Used in Pattern Quick Swatches */}
+            {bom.length > 0 && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold text-zinc-500 uppercase">
+                  <span>{isZh ? `本图已用 (${bom.length}色)` : `Used in Pattern (${bom.length})`}</span>
+                  {spotlightCode && (
+                    <button
+                      type="button"
+                      onClick={() => setSpotlightCode(null)}
+                      className="text-rose-600 normal-case hover:underline"
+                    >
+                      {isZh ? '取消高亮' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {bom.map((item) => {
+                    const selected = item.color.code === activeColor.code;
+                    return (
+                      <button
+                        key={item.color.code}
+                        type="button"
+                        title={`${item.color.code} ${item.color.name[locale]} (×${item.count})`}
+                        onClick={() => {
+                          setActiveColorCode(item.color.code);
+                          if (tool === 'eraser' || tool === 'pan') setTool('pencil');
+                        }}
+                        className={`flex h-7 min-w-[34px] items-center justify-center rounded-lg border px-1 font-mono text-[9.5px] font-extrabold transition ${
+                          selected
+                            ? 'scale-105 border-zinc-900 ring-2 ring-zinc-900'
+                            : 'border-black/15 hover:scale-105'
+                        }`}
+                        style={{
+                          backgroundColor: item.color.hex,
+                          color: getContrastText(item.color.hex),
+                        }}
+                      >
+                        {item.color.code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Full Brand Palette Swatches */}
+            <div className="flex min-h-0 flex-1 flex-col border-t border-zinc-100 pt-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold text-zinc-500 uppercase">
                 <span>
                   {isZh
-                    ? `已选 ${ownedCodes.size}/${fullBrandColors.length} 色（点击切换）`
-                    : `${ownedCodes.size}/${fullBrandColors.length} owned (click to toggle)`}
+                    ? `品牌色卡 (${availableColors.length})`
+                    : `Brand Swatches (${availableColors.length})`}
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    persistStash(new Set(fullBrandColors.map((c) => c.code)))
-                  }
-                  className="text-rose-600 hover:underline"
+                  onClick={() => setShowSettingsModal(true)}
+                  className="font-semibold text-rose-600 normal-case hover:underline"
                 >
-                  {isZh ? '全选' : 'All'}
+                  {isZh ? '豆库筛选' : 'Filter Stash'}
                 </button>
               </div>
-              <div className="studio-scroll grid max-h-28 grid-cols-6 gap-1 overflow-y-auto">
-                {fullBrandColors.map((c) => {
-                  const owned = ownedCodes.has(c.code);
+              <div className="studio-scroll grid flex-1 auto-rows-max grid-cols-6 gap-1.5 overflow-y-auto p-0.5">
+                {availableColors.map((c) => {
+                  const selected = c.code === activeColor.code;
                   return (
                     <button
                       key={c.code}
                       type="button"
-                      onClick={() => toggleStashCode(c.code)}
                       title={`${c.code} ${c.name[locale]}`}
-                      className={`flex h-6 items-center justify-center rounded font-mono text-[8.5px] font-bold transition ${
-                        owned
-                          ? 'ring-2 ring-zinc-900'
-                          : 'opacity-25 grayscale hover:opacity-70'
+                      onClick={() => {
+                        setActiveColorCode(c.code);
+                        if (tool === 'eraser' || tool === 'pan') setTool('pencil');
+                      }}
+                      className={`flex h-8 items-center justify-center rounded-lg border font-mono text-[9px] font-extrabold transition ${
+                        selected
+                          ? 'scale-105 border-zinc-900 ring-2 ring-zinc-900'
+                          : 'border-black/10 hover:scale-105'
                       }`}
                       style={{
                         backgroundColor: c.hex,
@@ -1310,710 +1565,1039 @@ export default function BeadStudio({
                   );
                 })}
               </div>
-              <div className="flex gap-1">
-                <input
-                  type="text"
-                  value={stashPasteText}
-                  onChange={(e) => setStashPasteText(e.target.value)}
-                  placeholder={isZh ? '粘贴色号如 H1, H7, F5...' : 'Paste codes: P01, P05...'}
-                  className="min-w-0 flex-1 rounded border border-zinc-200 bg-white px-2 py-1 font-mono text-[10px] outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={applyPastedStashCodes}
-                  className="rounded bg-zinc-900 px-2 py-1 text-[10px] font-bold text-white"
-                >
-                  {isZh ? '导入' : 'Apply'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Grid Size & Pegboard Presets (incl. 52x52 Mini Board!) */}
-        <div className="space-y-2 border-t border-zinc-100 pt-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-zinc-500 uppercase">
-              {isZh ? '尺寸与豆板预设' : 'Grid & Pegboard Presets'}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleBlankCanvas(width, height)}
-              className="text-[11px] font-semibold text-rose-600 hover:underline"
-            >
-              {isZh ? '空白画布' : 'Blank'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {BOARD_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  if (preset.w === 52) setBoardSplit(52);
-                  else if (preset.w === 29 || preset.w === 58) setBoardSplit(29);
-                  if (sourceImage && lockAspect) {
-                    const nextW = preset.w;
-                    const nextH = Math.max(8, Math.round(nextW / imageAspect));
-                    handleResizeDimensions(nextW, nextH);
-                  } else {
-                    handleResizeDimensions(preset.w, preset.h);
-                  }
-                }}
-                className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-left transition hover:border-zinc-400 hover:bg-white"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-zinc-900">
-                    {preset.label}
-                  </span>
-                  <span className="text-[10px] text-zinc-500">
-                    {isZh ? preset.noteZh : preset.noteEn}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Practical Craft Presets (Hairclip / Mini Couplet / Coaster) */}
-          <div className="pt-1">
-            <div className="mb-1 text-[10px] font-bold text-rose-600 uppercase">
-              {isZh ? '实用手作配件预设' : 'Practical Craft Sizes'}
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {CRAFT_PRESETS.map((cp) => (
-                <button
-                  key={cp.label}
-                  type="button"
-                  onClick={() => {
-                    setPdfSize(cp.beadMm);
-                    handleResizeDimensions(cp.w, cp.h);
-                  }}
-                  className="rounded-lg border border-rose-200/70 bg-rose-50/50 px-1.5 py-1 text-center transition hover:border-rose-400 hover:bg-rose-50"
-                >
-                  <div className="font-mono text-[11px] font-extrabold text-zinc-900">
-                    {cp.label}
-                  </div>
-                  <div className="truncate text-[9.5px] text-rose-700">
-                    {isZh ? cp.noteZh : cp.noteEn}
-                  </div>
-                </button>
-              ))}
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-0.5">
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-500">
-                {isZh ? '宽 (列)' : 'Width'}
-              </label>
-              <input
-                type="number"
-                min={6}
-                max={104}
-                value={width}
-                onChange={(e) => {
-                  const nextW = Number(e.target.value) || 14;
-                  const nextH =
-                    sourceImage && lockAspect
-                      ? Math.max(6, Math.round(nextW / imageAspect))
-                      : height;
-                  handleResizeDimensions(nextW, nextH);
-                }}
-                className="mt-0.5 w-full rounded-lg border border-zinc-200 px-2 py-1 font-mono text-xs font-bold"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-500">
-                {isZh ? '高 (行)' : 'Height'}
-              </label>
-              <input
-                type="number"
-                min={6}
-                max={104}
-                value={height}
-                onChange={(e) => {
-                  const nextH = Number(e.target.value) || 14;
-                  const nextW =
-                    sourceImage && lockAspect
-                      ? Math.max(6, Math.round(nextH * imageAspect))
-                      : width;
-                  handleResizeDimensions(nextW, nextH);
-                }}
-                className="mt-0.5 w-full rounded-lg border border-zinc-200 px-2 py-1 font-mono text-xs font-bold"
-              />
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-zinc-50 p-2.5 text-[11px] text-zinc-600">
-            <div className="flex justify-between">
-              <span>{isZh ? '2.6mm 迷你豆：' : '2.6mm Mini:'}</span>
-              <strong className="font-mono text-zinc-900">
-                {stats.sizeCmMini.width}×{stats.sizeCmMini.height}cm · {stats.boards52.total}
-                {isZh ? '块52板' : '×52bd'}
-              </strong>
-            </div>
-            <div className="mt-0.5 flex justify-between">
-              <span>{isZh ? '5.0mm 标准豆：' : '5.0mm Midi:'}</span>
-              <strong className="font-mono text-zinc-900">
-                {stats.sizeCmMidi.width}×{stats.sizeCmMidi.height}cm · {stats.boards29.total}
-                {isZh ? '块29板' : '×29bd'}
-              </strong>
-            </div>
-          </div>
-        </div>
-
-        {/* Image Fine-Tune Panel (Active when image is loaded) */}
-        {sourceImage && (
-          <div className="space-y-2.5 border-t border-zinc-100 pt-3">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 uppercase">
-                <Sliders className="h-3.5 w-3.5" />
-                {isZh ? '图像预处理与算法调优' : 'Image Fine-Tune'}
+        ) : (
+          /* Live BOM Tab with Inline One-Click Swap */
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-500">
+              <span>
+                {isZh
+                  ? `${bom.length} 色 · ${totalBeads} 颗（点 ⇄ 换为 ${activeColor.code}）`
+                  : `${bom.length} colors · ${totalBeads} beads (⇄ → ${activeColor.code})`}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setBrightness(0);
-                  setContrast(0);
-                  setSaturation(0);
-                  setMaxColors(16);
-                  setBgRemovalMode('white');
-                  setBgTolerance(28);
-                  setDither(false);
-                  setDenoise(true);
-                }}
-                className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-zinc-500 hover:text-zinc-900"
-              >
-                <RotateCcw className="h-3 w-3" />
-                {isZh ? '重置' : 'Reset'}
-              </button>
-            </div>
-
-            {/* Brightness / Contrast / Saturation */}
-            <div className="space-y-1.5 rounded-xl bg-zinc-50 p-2.5">
-              <div>
-                <div className="flex justify-between text-[10px] font-semibold text-zinc-600">
-                  <span>{isZh ? '亮度' : 'Brightness'}</span>
-                  <span className="font-mono">{brightness > 0 ? `+${brightness}` : brightness}</span>
-                </div>
-                <input
-                  type="range"
-                  min={-40}
-                  max={40}
-                  value={brightness}
-                  onChange={(e) => setBrightness(Number(e.target.value))}
-                  className="w-full accent-zinc-900"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between text-[10px] font-semibold text-zinc-600">
-                  <span>{isZh ? '对比度' : 'Contrast'}</span>
-                  <span className="font-mono">{contrast > 0 ? `+${contrast}` : contrast}</span>
-                </div>
-                <input
-                  type="range"
-                  min={-40}
-                  max={40}
-                  value={contrast}
-                  onChange={(e) => setContrast(Number(e.target.value))}
-                  className="w-full accent-zinc-900"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between text-[10px] font-semibold text-zinc-600">
-                  <span>{isZh ? '饱和度' : 'Saturation'}</span>
-                  <span className="font-mono">{saturation > 0 ? `+${saturation}` : saturation}</span>
-                </div>
-                <input
-                  type="range"
-                  min={-40}
-                  max={40}
-                  value={saturation}
-                  onChange={(e) => setSaturation(Number(e.target.value))}
-                  className="w-full accent-zinc-900"
-                />
-              </div>
-            </div>
-
-            {/* Max Colors */}
-            <div>
-              <div className="flex justify-between text-[11px] font-semibold text-zinc-700">
-                <span>{isZh ? '最大色数限制' : 'Max Colors'}</span>
-                <span className="font-mono">
-                  {maxColors === 0 ? (isZh ? '不限' : 'All') : maxColors}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={32}
-                step={2}
-                value={maxColors}
-                onChange={(e) => setMaxColors(Number(e.target.value))}
-                className="mt-0.5 w-full accent-rose-500"
-              />
-            </div>
-
-            {/* Background Removal (Off / White / Custom Eyedropper) */}
-            <div className="space-y-1.5 rounded-xl bg-zinc-50 p-2.5">
-              <div className="text-[11px] font-semibold text-zinc-700">
-                {isZh ? '边缘背景抠除' : 'Background Cutout'}
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {(
-                  [
-                    { id: 'off', en: 'Off', zh: '关闭' },
-                    { id: 'white', en: 'White', zh: '抠纯白' },
-                    { id: 'custom', en: 'Custom', zh: '自选色' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setBgRemovalMode(m.id)}
-                    className={`rounded-md py-1 text-[10px] font-bold transition ${
-                      bgRemovalMode === m.id
-                        ? 'bg-zinc-900 text-white'
-                        : 'bg-white text-zinc-600 ring-1 ring-zinc-200'
-                    }`}
-                  >
-                    {isZh ? m.zh : m.en}
-                  </button>
-                ))}
-              </div>
-
-              {bgRemovalMode === 'custom' && (
-                <div className="flex items-center gap-1.5 pt-1">
-                  <input
-                    type="color"
-                    value={bgColorHex}
-                    onChange={(e) => setBgColorHex(e.target.value)}
-                    className="h-7 w-9 cursor-pointer rounded border border-zinc-200 bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setTool('pick-bg')}
-                    className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold transition ${
-                      tool === 'pick-bg'
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Pipette className="h-3 w-3" />
-                    {tool === 'pick-bg'
-                      ? isZh
-                        ? '点击画布背景取色...'
-                        : 'Click canvas bg...'
-                      : isZh
-                        ? '吸管点选背景色'
-                        : 'Pick from canvas'}
-                  </button>
-                </div>
-              )}
-
-              {bgRemovalMode !== 'off' && (
-                <div>
-                  <div className="flex justify-between text-[10px] text-zinc-500">
-                    <span>{isZh ? '抠图容差' : 'Tolerance'}</span>
-                    <span className="font-mono">{bgTolerance}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={95}
-                    value={bgTolerance}
-                    onChange={(e) => setBgTolerance(Number(e.target.value))}
-                    className="w-full accent-rose-500"
-                  />
-                </div>
+              {spotlightCode && (
+                <button
+                  type="button"
+                  onClick={() => setSpotlightCode(null)}
+                  className="font-bold text-rose-600 hover:underline"
+                >
+                  {isZh ? '取消高亮' : 'Clear'}
+                </button>
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5 text-xs text-zinc-700">
-              <label className="flex items-center justify-between">
-                <span>{isZh ? '锁定宽高比' : 'Lock aspect ratio'}</span>
-                <input
-                  type="checkbox"
-                  checked={lockAspect}
-                  onChange={(e) => setLockAspect(e.target.checked)}
-                  className="accent-rose-500"
-                />
-              </label>
-              <label className="flex items-center justify-between">
-                <span>{isZh ? '清理孤立杂色噪点' : 'Denoise isolated specks'}</span>
-                <input
-                  type="checkbox"
-                  checked={denoise}
-                  onChange={(e) => setDenoise(e.target.checked)}
-                  className="accent-rose-500"
-                />
-              </label>
-              <label className="flex items-center justify-between">
-                <span>{isZh ? 'Floyd-Steinberg 抖动' : 'Floyd-Steinberg dither'}</span>
-                <input
-                  type="checkbox"
-                  checked={dither}
-                  onChange={(e) => setDither(e.target.checked)}
-                  className="accent-rose-500"
-                />
-              </label>
+            <div className="studio-scroll flex-1 space-y-1 overflow-y-auto pr-0.5">
+              {bom.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-400">
+                  {isZh
+                    ? '在画布上绘画或上传图片即可统计豆量'
+                    : 'Upload an image or draw on the canvas to count beads'}
+                </div>
+              ) : (
+                bom.map((item) => {
+                  const isSpot = spotlightCode === item.color.code;
+                  return (
+                    <div
+                      key={item.color.code}
+                      className={`flex items-center gap-1.5 rounded-xl border px-2 py-1.5 transition ${
+                        isSpot
+                          ? 'border-zinc-900 bg-zinc-900/5 ring-1 ring-zinc-900'
+                          : 'border-zinc-100 bg-white hover:border-zinc-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpotlightCode((prev) =>
+                            prev === item.color.code ? null : item.color.code
+                          );
+                          setActiveColorCode(item.color.code);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <span
+                          className="h-5 w-5 shrink-0 rounded-md border border-black/10"
+                          style={{ backgroundColor: item.color.hex }}
+                        />
+                        <span className="font-mono text-xs font-extrabold text-zinc-900">
+                          {item.color.code}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-xs text-zinc-600">
+                          {item.color.name[locale]}
+                        </span>
+                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-zinc-800">
+                          ×{item.count}
+                        </span>
+                      </button>
+
+                      {item.color.code !== activeColor.code && (
+                        <button
+                          type="button"
+                          onClick={() => handleInlineBomSwap(item.color.code)}
+                          title={
+                            isZh
+                              ? `将全部 ${item.color.code} 替换为当前画笔色 ${activeColor.code}`
+                              : `Replace all ${item.color.code} with ${activeColor.code}`
+                          }
+                          className="rounded-md p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Replace className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         )}
+      </div>
+    );
+  };
 
-        {/* Quick Templates */}
-        <div className="border-t border-zinc-100 pt-3">
-          <div className="text-[11px] font-bold text-zinc-500 uppercase">
-            {isZh ? '快速试玩示例图纸' : 'Try Sample Pattern'}
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {libraryPatterns.slice(0, 6).map((p) => (
-              <button
-                key={p.slug}
-                type="button"
-                onClick={() => handleLoadLibraryPattern(p)}
-                className="rounded-lg bg-zinc-100 px-2 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-200"
-              >
-                {p.title[locale]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </aside>
-
-      {/* CENTER STAGE: Editor Toolbar + Interactive Canvas + Export Bar (FIRST on mobile/tablet!) */}
-      <section className="order-1 flex min-w-0 flex-col gap-3 sm:gap-3.5 lg:order-2 lg:col-span-6">
-        {/* Mobile & Tablet Quick Upload / Brand Strip above canvas so first screen is immediately actionable */}
-        <div className="flex items-center justify-between gap-1.5 rounded-2xl border border-zinc-200 bg-white px-2.5 py-2 shadow-xs lg:hidden">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {isZh ? '传图' : 'Upload'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBeadPhotoModal(true)}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              {isZh ? '实物转图' : 'Bead Photo'}
-            </button>
-          </div>
-          <select
-            value={brand}
-            onChange={(e) => handleBrandChange(e.target.value as BrandId)}
-            aria-label={isZh ? '选择拼豆品牌' : 'Select bead brand'}
-            className="min-w-0 shrink rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-900 outline-none"
-          >
-            {PALETTE_LIST.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id === 'mard' ? 'MARD 2.6mm' : p.id === 'artkal' ? 'Artkal S/C' : p.id === 'hama' ? 'Hama Midi' : 'Perler 5mm'}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Editor Toolbar with Keyboard Shortcuts */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xs">
-          <div className="flex flex-wrap items-center gap-1">
-            {toolButtons.map((tb) => (
-              <button
-                key={tb.id}
-                type="button"
-                title={`${tb.label} (${tb.shortcut})`}
-                onClick={() => setTool(tb.id)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  tool === tb.id
-                    ? 'bg-zinc-900 text-white'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                {tb.icon}
-                <span className="hidden sm:inline">{tb.label}</span>
-                <kbd
-                  className={`hidden rounded px-1 font-mono text-[9px] xl:inline ${
-                    tool === tb.id
-                      ? 'bg-white/20 text-white'
-                      : 'bg-zinc-100 text-zinc-400'
-                  }`}
-                >
-                  {tb.shortcut}
-                </kbd>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1">
-            <input
-              ref={refFileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const img = new Image();
-                  img.onload = () => {
-                    setReferenceImage(img);
-                    setRefLayer('under');
-                    setRefOpacity((prev) => (prev > 0 ? prev : 0.45));
-                    emitStudioToast(
-                      isZh
-                        ? '已垫入参考底图（可切换垫底临摹 / 叠上对比）'
-                        : 'Reference image loaded (switch Underlay / Overlay anytime)',
-                      'info'
-                    );
-                  };
-                  img.src = String(reader.result);
-                };
-                reader.readAsDataURL(f);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => refFileInputRef.current?.click()}
-              title={
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragActive(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file && file.type.startsWith('image/')) loadImageFile(file);
+      }}
+      className={`relative flex flex-col overflow-hidden border border-zinc-200/90 bg-white shadow-sm ${
+        fullscreen
+          ? 'fixed inset-0 z-50 h-screen rounded-none border-0'
+          : 'rounded-2xl'
+      }`}
+    >
+      {/* Hidden shared file inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) loadImageFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={refFileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              setReferenceImage(img);
+              setRefLayer('under');
+              setRefOpacity((prev) => (prev > 0 ? prev : 0.45));
+              emitStudioToast(
                 isZh
-                  ? '垫入一张参考底图进行临摹或修图（不会清空当前画布）'
-                  : 'Load a reference image behind/over the grid without clearing beads'
-              }
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
-                referenceImage
-                  ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                  : 'border-zinc-200 bg-white text-zinc-700 hover:border-amber-400 hover:text-amber-800'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">{isZh ? '垫参考图' : 'Ref Image'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleClearOutline}
-              title={
-                hasClearBeads
-                  ? isZh
-                    ? '移除全部透明加固豆'
-                    : 'Remove all Clear reinforcement beads'
-                  : isZh
-                    ? '一键在图形外缘包裹一圈透明豆防断裂（发夹/窗花/挂件必备）'
-                    : 'Wrap pattern perimeter with Clear beads to prevent snapping'
-              }
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
-                hasClearBeads
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 hover:bg-sky-100'
-                  : 'border-zinc-200 bg-white text-zinc-700 hover:border-sky-400 hover:text-sky-700'
-              }`}
-            >
-              <ShieldPlus className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">
-                {hasClearBeads
-                  ? isZh
-                    ? '移除透明边'
-                    : 'Strip Clear'
-                  : isZh
-                    ? '透明豆加固'
-                    : 'Clear Edge'}
-              </span>
-            </button>
-            <button
-              type="button"
-              disabled={undoStack.length === 0}
-              onClick={handleUndo}
-              title={isZh ? '撤销 (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
-              className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100 disabled:opacity-35"
-            >
-              <Undo2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              disabled={redoStack.length === 0}
-              onClick={handleRedo}
-              title={isZh ? '重做 (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
-              className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100 disabled:opacity-35"
-            >
-              <Redo2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleFlipHorizontal}
-              title={isZh ? '水平镜像' : 'Flip Horizontal'}
-              className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100"
-            >
-              <FlipHorizontal2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleBlankCanvas(width, height)}
-              title={isZh ? '清空画布' : 'Clear Canvas'}
-              className="rounded-lg p-1.5 text-zinc-500 hover:bg-rose-50 hover:text-rose-600"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+                  ? '已垫入参考底图（可切换垫底临摹 / 叠上对比）'
+                  : 'Reference image loaded (switch Underlay / Overlay anytime)',
+                'info'
+              );
+            };
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={jsonInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleImportProjectJson(f);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Full-studio Drag-and-Drop Overlay */}
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-rose-50/90 backdrop-blur-xs">
+          <div className="rounded-2xl border-2 border-dashed border-rose-500 bg-white px-8 py-6 text-center shadow-lg">
+            <ImagePlus className="mx-auto h-8 w-8 text-rose-500" />
+            <p className="mt-2 text-sm font-extrabold text-zinc-900">
+              {isZh ? '松手即可本地转成拼豆图纸' : 'Drop image to convert into fuse beads'}
+            </p>
           </div>
         </div>
+      )}
 
-        {/* 5-State Ironing Preview Switcher + Board Lines + 1:1 Real Scale + Zoom */}
-        <div className="flex flex-col gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Ironing & Grid Modes */}
-            <div className="inline-flex flex-wrap items-center rounded-lg border border-zinc-200 bg-white p-0.5">
-              {modeButtons.map((mb) => (
-                <button
-                  key={mb.id}
-                  type="button"
-                  onClick={() => setRenderMode(mb.id)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
-                    renderMode === mb.id
-                      ? 'bg-zinc-900 text-white'
-                      : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  {mb.icon}
-                  {mb.label}
-                </button>
-              ))}
-            </div>
+      {/* ==================== TOP COMPACT STUDIO BAR ==================== */}
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white px-2.5 py-2 sm:px-3">
+        {/* Left: Primary Import + Bead Photo + Brand/Size Pill */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          {/* + Import / New Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowImportMenu((v) => !v);
+                setShowExportMenu(false);
+                setShowMoreToolsMenu(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-zinc-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{isZh ? '导入' : 'Import'}</span>
+              <ChevronDown className="h-3 w-3 opacity-75" />
+            </button>
 
-            {/* Zoom + Fit + 1:1 Real Physical Scale (Codes button stays mounted to prevent reflow) */}
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                disabled={renderMode !== 'grid'}
-                onClick={() => setShowCodes(!showCodes)}
-                title={
-                  renderMode !== 'grid'
-                    ? isZh
-                      ? '仅网格模式下可切换色号标注'
-                      : 'Available in Grid mode'
-                    : undefined
-                }
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                  renderMode !== 'grid'
-                    ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400 opacity-50'
-                    : showCodes
-                      ? 'border-zinc-900 bg-zinc-900 text-white'
-                      : 'border-zinc-200 bg-white text-zinc-700'
+            {showImportMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setShowImportMenu(false)}
+                />
+                <div className="absolute top-full left-0 z-40 mt-1.5 w-72 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xl">
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        fileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-zinc-900 hover:bg-zinc-100"
+                    >
+                      <Upload className="h-4 w-4 text-zinc-600" />
+                      <div>
+                        <div>{isZh ? '上传图片转图纸' : 'Upload Image to Pattern'}</div>
+                        <div className="text-[10px] font-normal text-zinc-500">
+                          {isZh ? '支持拖拽或 Ctrl+V 粘贴' : 'Or drag & drop / Ctrl+V'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        setShowBeadPhotoModal(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-rose-700 hover:bg-rose-50"
+                    >
+                      <Camera className="h-4 w-4 text-rose-600" />
+                      <div>
+                        <div>{isZh ? '实物成品照反推图纸' : 'Finished Bead Photo → Pattern'}</div>
+                        <div className="text-[10px] font-normal text-rose-600/80">
+                          {isZh ? '旋转拉直 + 框选单件 + 1:1 参考图' : 'Straighten, crop & auto pitch lock'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        refFileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+                    >
+                      <Layers className="h-4 w-4 text-amber-600" />
+                      <div>
+                        <div>{isZh ? '垫入参考底图临摹' : 'Load Reference Image Underlay'}</div>
+                        <div className="text-[10px] font-normal text-zinc-500">
+                          {isZh ? '不清空画布，垫底描豆' : 'Trace without clearing beads'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-1 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowImportMenu(false);
+                          handleBlankCanvas(width, height);
+                        }}
+                        className="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50"
+                      >
+                        {isZh ? '空白画布' : 'Blank Canvas'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowImportMenu(false);
+                          jsonInputRef.current?.click();
+                        }}
+                        className="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50"
+                      >
+                        {isZh ? '打开 .json' : 'Open .json'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick URL Loader */}
+                  <div className="mt-2.5 border-t border-zinc-100 pt-2">
+                    <div className="mb-1 flex items-center gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+                      <Link2 className="h-3 w-3" />
+                      {isZh ? '图片链接导入' : 'Load Image URL'}
+                    </div>
+                    <div className="flex gap-1">
+                      <input
+                        type="url"
+                        value={imageUrlInput}
+                        onChange={(e) => setImageUrlInput(e.target.value)}
+                        placeholder="https://.../img.png"
+                        className="min-w-0 flex-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] outline-none focus:border-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={loadImageFromUrl}
+                        className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600"
+                      >
+                        {isZh ? '载入' : 'Go'}
+                      </button>
+                    </div>
+                    {urlError && (
+                      <p className="mt-1 text-[10px] leading-snug text-rose-600">{urlError}</p>
+                    )}
+                  </div>
+
+                  {/* Quick Sample Patterns */}
+                  {libraryPatterns.length > 0 && (
+                    <div className="mt-2.5 border-t border-zinc-100 pt-2">
+                      <div className="mb-1.5 text-[10px] font-bold text-zinc-400 uppercase">
+                        {isZh ? '示例图纸快速试玩' : 'Try Sample Pattern'}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {libraryPatterns.slice(0, 6).map((p) => (
+                          <button
+                            key={p.slug}
+                            type="button"
+                            onClick={() => handleLoadLibraryPattern(p)}
+                            className="rounded-lg bg-zinc-100 px-2 py-1 text-[10.5px] font-semibold text-zinc-700 hover:bg-zinc-200"
+                          >
+                            {p.title[locale]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Direct 1-click Bead Photo Button (flagship differentiator!) */}
+          <button
+            type="button"
+            onClick={() => setShowBeadPhotoModal(true)}
+            title={
+              isZh
+                ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
+                : 'Reconstruct an exact pattern from a finished fuse-bead photo'
+            }
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span className="hidden xs:inline sm:inline">
+              {isZh ? '实物转图' : 'Bead Photo'}
+            </span>
+          </button>
+
+          {/* Compact Canvas Size + Brand Settings Pill (replaces giant left sidebar!) */}
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            title={isZh ? '修改画布尺寸、拼豆品牌与我的豆库' : 'Configure canvas size, brand & bead stash'}
+            className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold text-zinc-800 transition hover:border-zinc-400 hover:bg-white"
+          >
+            <SlidersHorizontal className="hidden h-3 w-3 text-zinc-500 sm:inline" />
+            <span className="font-mono text-[11.5px]">
+              {width}×{height}
+            </span>
+            <span className="text-zinc-300">·</span>
+            <span className="truncate">{brandShortLabel(brand)}</span>
+            <ChevronDown className="h-3 w-3 shrink-0 text-zinc-400" />
+          </button>
+        </div>
+
+        {/* Center: 3-Mode Primary Switcher (Edit | Preview | Play) */}
+        <div className="order-3 grid w-full grid-cols-3 rounded-xl border border-zinc-200 bg-zinc-100/80 p-0.5 text-xs font-bold md:order-2 md:inline-flex md:w-auto">
+          <button
+            type="button"
+            onClick={() => switchWorkspaceMode('edit')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+              workspaceMode === 'edit'
+                ? 'bg-white text-zinc-900 shadow-2xs'
+                : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {isZh ? '编辑' : 'Edit'}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchWorkspaceMode('preview')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+              workspaceMode === 'preview'
+                ? 'bg-white text-zinc-900 shadow-2xs'
+                : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5 text-amber-500" />
+            {isZh ? '预览' : 'Preview'}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchWorkspaceMode('play')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+              workspaceMode === 'play'
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'text-emerald-700 hover:bg-emerald-50'
+            }`}
+          >
+            <Play className="h-3 w-3 fill-current" />
+            {isZh ? '开始拼豆' : 'Play'}
+            {playStats.done > 0 && (
+              <span
+                className={`rounded-full px-1 font-mono text-[9.5px] ${
+                  workspaceMode === 'play'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
-                <Eye className="h-3 w-3" />
-                {isZh ? '色号' : 'Codes'}
-              </button>
+                {playStats.percent}%
+              </span>
+            )}
+          </button>
+        </div>
 
+        {/* Right: Export Dropdown + Fullscreen Focus + Panel Toggle */}
+        <div className="order-2 flex items-center gap-1.5 md:order-3">
+          {/* Export Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowExportMenu((v) => !v);
+                setShowImportMenu(false);
+                setShowMoreToolsMenu(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100"
+            >
+              <Download className="h-3.5 w-3.5 text-rose-600" />
+              <span>{isZh ? '导出' : 'Export'}</span>
+              <ChevronDown className="h-3 w-3 text-zinc-400" />
+            </button>
+
+            {showExportMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setShowExportMenu(false)}
+                />
+                <div className="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl">
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportPatternPng({
+                          title,
+                          width,
+                          height,
+                          brand,
+                          cells,
+                          renderMode,
+                          showCodes,
+                          boardSplit,
+                          locale,
+                        });
+                        onTrackEvent?.('export_pattern', {
+                          source: 'studio',
+                          format: 'png',
+                          brand,
+                          render_mode: renderMode,
+                        });
+                        setShowExportMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-900 hover:bg-zinc-100"
+                    >
+                      <Download className="h-4 w-4 text-zinc-700" />
+                      {isZh ? '导出高清 PNG 图纸' : 'Export High-Res PNG'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportPatternSvg({
+                          title,
+                          width,
+                          height,
+                          brand,
+                          cells,
+                          renderMode,
+                          showCodes,
+                          boardSplit,
+                          locale,
+                        });
+                        onTrackEvent?.('export_pattern', {
+                          source: 'studio',
+                          format: 'svg',
+                          brand,
+                          render_mode: renderMode,
+                        });
+                        setShowExportMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-900 hover:bg-zinc-100"
+                    >
+                      <FileCode2 className="h-4 w-4 text-teal-600" />
+                      {isZh ? '导出矢量 SVG' : 'Export Vector SVG'}
+                    </button>
+
+                    <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2">
+                      <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold text-zinc-600">
+                        <span>{isZh ? '1:1 打印 PDF' : '1:1 Printable PDF'}</span>
+                        <div className="inline-flex rounded-md border border-zinc-200 bg-white p-0.5 text-[10px]">
+                          {([2.6, 5] as const).map((mm) => (
+                            <button
+                              key={mm}
+                              type="button"
+                              onClick={() => setPdfSize(mm)}
+                              className={`rounded px-1.5 py-0.5 font-mono font-bold ${
+                                pdfSize === mm
+                                  ? 'bg-zinc-900 text-white'
+                                  : 'text-zinc-600'
+                              }`}
+                            >
+                              {mm}mm
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={exportingPdf}
+                        onClick={handleExportPdf}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        {exportingPdf
+                          ? isZh
+                            ? '生成 PDF 中...'
+                            : 'Generating...'
+                          : isZh
+                            ? `下载 ${pdfSize}mm 1:1 PDF`
+                            : `Download ${pdfSize}mm PDF`}
+                      </button>
+                    </div>
+
+                    <div className="border-t border-zinc-100 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleExportProjectJson}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <FileJson className="h-3.5 w-3.5 text-zinc-500" />
+                        {isZh ? '保存工程文件 (.json)' : 'Save Project (.json)'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Fullscreen Focus Toggle */}
+          <button
+            type="button"
+            onClick={() => setFullscreen((v) => !v)}
+            title={
+              fullscreen
+                ? isZh
+                  ? '退出全屏专注模式 (Esc)'
+                  : 'Exit Focus Fullscreen (Esc)'
+                : isZh
+                  ? '全屏专注模式'
+                  : 'Fullscreen Focus Mode'
+            }
+            className="hidden rounded-xl border border-zinc-200 bg-white p-1.5 text-zinc-700 transition hover:bg-zinc-100 sm:inline-flex"
+          >
+            {fullscreen ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
+
+          {/* Tablet Drawer Trigger (md..lg) */}
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            title={
+              workspaceMode === 'play'
+                ? isZh
+                  ? '打开拼豆进度与分板面板'
+                  : 'Open Play Checklist & Boards'
+                : isZh
+                  ? '打开色板与物料单'
+                  : 'Open Palette & Bead List'
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 lg:hidden"
+          >
+            {workspaceMode === 'play' ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="font-mono text-[11px]">{playStats.percent}%</span>
+              </>
+            ) : (
+              <>
+                <span
+                  className="h-3.5 w-3.5 rounded-full border border-black/20"
+                  style={{ backgroundColor: activeColor.hex }}
+                />
+                <span className="hidden font-mono text-[11px] sm:inline">
+                  {activeColor.code}
+                </span>
+              </>
+            )}
+          </button>
+
+          {/* Desktop Right Inspector Collapse Toggle */}
+          <button
+            type="button"
+            onClick={() => setDesktopRightOpen((v) => !v)}
+            title={
+              desktopRightOpen
+                ? isZh
+                  ? '收起右侧面板，放大画布'
+                  : 'Collapse right panel'
+                : isZh
+                  ? '展开右侧面板'
+                  : 'Expand right panel'
+            }
+            className="hidden rounded-xl border border-zinc-200 bg-white p-1.5 text-zinc-700 transition hover:bg-zinc-100 lg:inline-flex"
+          >
+            {desktopRightOpen ? (
+              <PanelRightClose className="h-4 w-4" />
+            ) : (
+              <PanelRightOpen className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* ==================== CONTEXTUAL BARS (only visible when relevant!) ==================== */}
+      {/* 1. Image Conversion Fine-Tune Drawer (only while converting a freshly uploaded image) */}
+      {sourceImage && workspaceMode !== 'play' && (
+        <div className="border-b border-zinc-200/80 bg-rose-50/40 px-3 py-2.5">
+          <ImageTuneDrawer
+            locale={locale}
+            brightness={brightness}
+            contrast={contrast}
+            saturation={saturation}
+            maxColors={maxColors}
+            bgRemovalMode={bgRemovalMode}
+            bgColorHex={bgColorHex}
+            bgTolerance={bgTolerance}
+            dither={dither}
+            denoise={denoise}
+            isPickingBg={tool === 'pick-bg'}
+            onBrightness={setBrightness}
+            onContrast={setContrast}
+            onSaturation={setSaturation}
+            onMaxColors={setMaxColors}
+            onBgRemovalMode={setBgRemovalMode}
+            onBgColorHex={setBgColorHex}
+            onBgTolerance={setBgTolerance}
+            onDither={setDither}
+            onDenoise={setDenoise}
+            onPickBgColor={() => setTool('pick-bg')}
+            onReset={() => {
+              setBrightness(0);
+              setContrast(0);
+              setSaturation(0);
+              setMaxColors(16);
+              setBgRemovalMode('white');
+              setBgTolerance(28);
+              setDither(false);
+              setDenoise(true);
+            }}
+            onCommitAndClose={() => setSourceImage(null)}
+          />
+        </div>
+      )}
+
+      {/* 2. Preview Mode Ironing Switcher Strip */}
+      {workspaceMode === 'preview' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs">
+          <div className="inline-flex flex-wrap items-center rounded-xl border border-zinc-200 bg-white p-0.5">
+            {modeButtons.map((mb) => (
               <button
+                key={mb.id}
                 type="button"
                 onClick={() => {
-                  if (!showBoardLines) setShowBoardLines(true);
-                  else if (boardSplit === 29) setBoardSplit(52);
-                  else {
-                    setBoardSplit(29);
-                    setShowBoardLines(false);
-                  }
+                  setRenderMode(mb.id);
+                  if (mb.id !== 'grid') setLastPreviewMode(mb.id);
                 }}
-                title={isZh ? '点击切换 29×29 / 52×52 / 隐藏分板线' : 'Cycle 29×29 / 52×52 / Off'}
-                className={`rounded-lg border px-2 py-1 font-mono text-[10.5px] font-bold ${
-                  showBoardLines
-                    ? 'border-rose-300 bg-rose-50 text-rose-700'
-                    : 'border-zinc-200 bg-white text-zinc-500'
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                  renderMode === mb.id
+                    ? 'bg-zinc-900 text-white'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                {showBoardLines ? `${boardSplit}×${boardSplit}` : isZh ? '分板关' : 'Off'}
+                {mb.icon}
+                {mb.label}
               </button>
+            ))}
+          </div>
+          {renderModeTip && (
+            <span className="text-[11px] font-medium text-zinc-600">
+              🔥 {renderModeTip}
+            </span>
+          )}
+        </div>
+      )}
 
-              <div className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRealScaleMode(false);
-                    setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100));
-                  }}
-                  className="rounded p-1 hover:bg-zinc-100"
-                  aria-label="Zoom out"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                </button>
-                <span className="min-w-[34px] text-center font-mono text-[10px] font-bold">
-                  {realScaleMode ? '1:1' : `${Math.round(zoom * 100)}%`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRealScaleMode(false);
-                    setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100));
-                  }}
-                  className="rounded p-1 hover:bg-zinc-100"
-                  aria-label="Zoom in"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </button>
-              </div>
+      {/* 3. Reference Image Underlay / Overlay Bar (only when reference image attached) */}
+      {referenceImage && workspaceMode !== 'play' && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-amber-200/80 bg-amber-50/80 px-3 py-1.5 text-xs">
+          <span className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-950">
+            <Layers className="h-3.5 w-3.5 text-amber-700" />
+            {isZh ? '参考图' : 'Ref'}
+          </span>
 
-              <button
-                type="button"
-                onClick={handleFitToContainer}
-                title={isZh ? '一键缩放适配当前窗口' : 'Fit entire pattern in view'}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
-              >
-                <Maximize2 className="h-3 w-3" />
-                {isZh ? '适配' : 'Fit'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRealScaleMode((v) => !v)}
-                title={
-                  isZh
-                    ? `一键按 ${pdfSize}mm 实物物理尺寸 1:1 显示`
-                    : `Toggle true 1:1 physical screen size (${pdfSize}mm beads)`
-                }
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                  realScaleMode
-                    ? 'border-teal-600 bg-teal-600 text-white'
-                    : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <Ruler className="h-3 w-3" />
-                {isZh ? `1:1 实际(${pdfSize}mm)` : `1:1 (${pdfSize}mm)`}
-              </button>
-            </div>
+          <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setRefLayer('under')}
+              className={`rounded-md px-2 py-0.5 transition ${
+                refLayer === 'under'
+                  ? 'bg-amber-600 text-white'
+                  : 'text-amber-900 hover:bg-amber-50'
+              }`}
+            >
+              {isZh ? '垫底临摹' : 'Underlay'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRefLayer('over')}
+              className={`rounded-md px-2 py-0.5 transition ${
+                refLayer === 'over'
+                  ? 'bg-amber-600 text-white'
+                  : 'text-amber-900 hover:bg-amber-50'
+              }`}
+            >
+              {isZh ? '叠上修图' : 'Overlay'}
+            </button>
           </div>
 
-          {/* Live Status / Ironing Tip Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-1.5 text-[11px]">
-            <div className="text-zinc-600">
-              {realScaleMode ? (
-                <span className="font-semibold text-teal-700">
-                  {isZh
-                    ? `📐 1:1 屏幕实物比例已开启（${pdfSize}mm 豆 · 成品约 ${
-                        pdfSize === 2.6
-                          ? `${stats.sizeCmMini.width}×${stats.sizeCmMini.height}`
-                          : `${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}`
-                      } cm，可在左下角切换 2.6mm / 5mm）`
-                    : `📐 1:1 Physical Scale ON (${pdfSize}mm beads ≈ ${
-                        pdfSize === 2.6
-                          ? `${stats.sizeCmMini.width}×${stats.sizeCmMini.height}`
-                          : `${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}`
-                      } cm — switch 2.6mm/5mm below)`}
+          <div className="flex min-w-[100px] max-w-[200px] flex-1 items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={0.9}
+              step={0.05}
+              value={refOpacity}
+              onChange={(e) => setRefOpacity(Number(e.target.value))}
+              aria-label={isZh ? '参考图透明度' : 'Reference opacity'}
+              className="min-w-0 flex-1 accent-amber-600"
+            />
+            <span className="w-8 text-right font-mono text-[11px] font-bold text-amber-900">
+              {Math.round(refOpacity * 100)}%
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onPointerDown={() => setPeekingRef(true)}
+            onPointerUp={() => setPeekingRef(false)}
+            onPointerLeave={() => setPeekingRef(false)}
+            onPointerCancel={() => setPeekingRef(false)}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold select-none transition ${
+              peekingRef
+                ? 'border-amber-700 bg-amber-700 text-white'
+                : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {isZh ? '按住看原图' : 'Hold to Peek'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => refFileInputRef.current?.click()}
+            className="shrink-0 rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            {isZh ? '换图' : 'Swap'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setReferenceImage(null);
+              setRefOpacity(0);
+              setPeekingRef(false);
+            }}
+            title={isZh ? '移除参考图' : 'Remove reference image'}
+            className="shrink-0 rounded-lg px-1.5 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-200/70"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 4. Play Mode Compact Top Strip (Board switcher + Tap/Pan + Awake on mobile/tablet) */}
+      {workspaceMode === 'play' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-50/80 px-3 py-1.5 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-extrabold text-emerald-900">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              {playStats.done}/{playStats.total} ({playStats.percent}%)
+            </span>
+
+            {boardGrid.totalBoards > 1 && (
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-emerald-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveBoardIndex(null)}
+                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                    activeBoardIndex === null
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-emerald-900 hover:bg-emerald-50'
+                  }`}
+                >
+                  {isZh ? '全图' : 'All'}
+                </button>
+                <button
+                  type="button"
+                  disabled={activeBoardIndex === null || activeBoardIndex <= 0}
+                  onClick={() =>
+                    setActiveBoardIndex(
+                      activeBoardIndex === null ? 0 : Math.max(0, activeBoardIndex - 1)
+                    )
+                  }
+                  className="rounded p-0.5 text-emerald-800 disabled:opacity-30"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-1 font-mono text-[10.5px] font-bold text-emerald-950">
+                  {activeBoardIndex === null
+                    ? `${boardGrid.totalBoards}bd`
+                    : `#${activeBoardIndex + 1}/${boardGrid.totalBoards}`}
                 </span>
-              ) : renderModeTip ? (
-                <span>🔥 {renderModeTip}</span>
-              ) : (
-                <span className="text-zinc-400">
-                  {isZh
-                    ? '提示：点击顶部「轻融 / 半融 / 全融」提前预览不同熨烫成品效果'
-                    : 'Tip: Switch Light / Medium / Flat Melt above to preview real ironing finishes'}
-                </span>
-              )}
+                <button
+                  type="button"
+                  disabled={
+                    activeBoardIndex !== null &&
+                    activeBoardIndex >= boardGrid.totalBoards - 1
+                  }
+                  onClick={() =>
+                    setActiveBoardIndex(
+                      activeBoardIndex === null
+                        ? 0
+                        : Math.min(boardGrid.totalBoards - 1, activeBoardIndex + 1)
+                    )
+                  }
+                  className="rounded p-0.5 text-emerald-800 disabled:opacity-30"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex rounded-lg border border-emerald-200 bg-white p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setPlayPanMode(false)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                  !playPanMode ? 'bg-emerald-600 text-white' : 'text-emerald-900'
+                }`}
+              >
+                <Check className="h-3 w-3" />
+                {isZh ? '点选打钩' : 'Check'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlayPanMode(true)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                  playPanMode ? 'bg-zinc-900 text-white' : 'text-emerald-900'
+                }`}
+              >
+                <Hand className="h-3 w-3" />
+                {isZh ? '拖动画布' : 'Pan'}
+              </button>
             </div>
 
-            <div className="shrink-0 font-mono text-[11px] text-zinc-500">
+            {wakeLockSupported && (
+              <button
+                type="button"
+                onClick={toggleWakeLock}
+                title={isZh ? '保持屏幕常亮不息屏' : 'Keep screen awake while beading'}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold lg:hidden ${
+                  wakeLockActive
+                    ? 'border-amber-400 bg-amber-100 text-amber-950'
+                    : 'border-emerald-200 bg-white text-emerald-900'
+                }`}
+              >
+                <Sun className="h-3 w-3" />
+                <span className="hidden sm:inline">{isZh ? '常亮' : 'Awake'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MAIN CANVAS WORKSPACE (75%–85% CANVAS!) ==================== */}
+      <div
+        className={`relative flex min-h-0 flex-1 ${
+          fullscreen ? 'h-0' : 'min-h-[420px] sm:min-h-[540px] lg:h-[640px]'
+        }`}
+      >
+        {/* LEFT 52px VERTICAL TOOL RAIL (md+ only, auto-hidden in Play Mode!) */}
+        {workspaceMode !== 'play' && (
+          <aside className="hidden w-[54px] shrink-0 flex-col items-center justify-between border-r border-zinc-200/80 bg-zinc-50/70 py-2.5 md:flex">
+            <div className="flex flex-col items-center gap-1">
+              {toolButtons.map((tb) => {
+                const active = tool === tb.id && workspaceMode === 'edit';
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    title={`${tb.label} (${tb.shortcut})`}
+                    onClick={() => {
+                      if (workspaceMode !== 'edit') switchWorkspaceMode('edit');
+                      setTool(tb.id);
+                    }}
+                    className={`group relative flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                      active
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                    }`}
+                  >
+                    {tb.icon}
+                  </button>
+                );
+              })}
+
+              <div className="my-1.5 h-px w-6 bg-zinc-200" />
+
+              <button
+                type="button"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                title={isZh ? '撤销 (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-30"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                title={isZh ? '重做 (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-30"
+              >
+                <Redo2 className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center gap-1">
+              <button
+                type="button"
+                onClick={() => refFileInputRef.current?.click()}
+                title={
+                  isZh
+                    ? '垫入参考底图临摹/修图'
+                    : 'Load reference underlay image'
+                }
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  referenceImage
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                }`}
+              >
+                <Layers className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleClearOutline}
+                title={
+                  hasClearBeads
+                    ? isZh
+                      ? '移除全部透明加固豆'
+                      : 'Remove Clear reinforcement outline'
+                    : isZh
+                      ? '外缘一键加透明豆加固防断裂'
+                      : 'Add Clear bead perimeter outline'
+                }
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  hasClearBeads
+                    ? 'bg-sky-100 text-sky-700'
+                    : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                }`}
+              >
+                <ShieldPlus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleFlipHorizontal}
+                title={isZh ? '水平镜像' : 'Flip Horizontal'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900"
+              >
+                <FlipHorizontal2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBlankCanvas(width, height)}
+                title={isZh ? '清空画布' : 'Clear Canvas'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          </aside>
+        )}
+
+        {/* CENTER SACRED CANVAS STAGE */}
+        <div className="relative flex min-w-0 flex-1 flex-col bg-stone-100/70">
+          <div
+            ref={canvasContainerRef}
+            className="bg-pegboard studio-scroll flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-3 pb-14 sm:p-5 sm:pb-16"
+          >
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerLeave={() => {
+                isPaintingRef.current = false;
+                panStartRef.current = null;
+                setHoverInfo(null);
+              }}
+              className={`touch-none rounded-md shadow-sm ${
+                isPanActive
+                  ? 'cursor-grab active:cursor-grabbing'
+                  : workspaceMode === 'preview'
+                    ? 'cursor-default'
+                    : 'cursor-crosshair'
+              }`}
+            />
+          </div>
+
+          {/* BOTTOM FLOATING VIEW CAPSULE (Figma / Excalidraw style — zero top clutter!) */}
+          <div className="pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 z-10 flex items-center justify-between gap-2">
+            {/* Bottom-left coordinate / bead count badge */}
+            <div className="pointer-events-auto hidden rounded-xl border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-zinc-600 shadow-xs backdrop-blur-md sm:block">
               {hoverInfo ? (
                 <span>
                   ({hoverInfo.x},{hoverInfo.y}){' '}
@@ -2031,370 +2615,389 @@ export default function BeadStudio({
                 </span>
               )}
             </div>
+
+            {/* Bottom-right floating Zoom / Codes / Board Split / 1:1 pill */}
+            <div className="pointer-events-auto ml-auto flex items-center gap-1 rounded-xl border border-zinc-200/90 bg-white/95 p-1 text-[11px] shadow-sm backdrop-blur-md">
+              <button
+                type="button"
+                disabled={renderMode !== 'grid'}
+                onClick={() => setShowCodes(!showCodes)}
+                title={isZh ? '显示/隐藏色号' : 'Toggle bead codes'}
+                className={`hidden items-center gap-1 rounded-lg px-2 py-1 font-bold transition sm:inline-flex ${
+                  renderMode !== 'grid'
+                    ? 'cursor-not-allowed text-zinc-300'
+                    : showCodes
+                      ? 'bg-zinc-900 text-white'
+                      : 'text-zinc-600 hover:bg-zinc-100'
+                }`}
+              >
+                <Eye className="h-3 w-3" />
+                {isZh ? '色号' : 'Codes'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showBoardLines) setShowBoardLines(true);
+                  else if (boardSplit === 29) setBoardSplit(52);
+                  else {
+                    setBoardSplit(29);
+                    setShowBoardLines(false);
+                  }
+                }}
+                title={isZh ? '切换 29×29 / 52×52 / 隐藏分板线' : 'Cycle 29×29 / 52×52 / Off'}
+                className={`hidden rounded-lg px-2 py-1 font-mono text-[10.5px] font-bold transition sm:inline-flex ${
+                  showBoardLines
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'text-zinc-500 hover:bg-zinc-100'
+                }`}
+              >
+                {showBoardLines ? `${boardSplit}×${boardSplit}` : isZh ? '无分板' : 'Off'}
+              </button>
+
+              <div className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-100/80 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRealScaleMode(false);
+                    setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100));
+                  }}
+                  aria-label="Zoom out"
+                  className="rounded-md p-1 text-zinc-700 hover:bg-white"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[34px] text-center font-mono text-[10px] font-bold text-zinc-800">
+                  {realScaleMode ? '1:1' : `${Math.round(zoom * 100)}%`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRealScaleMode(false);
+                    setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100));
+                  }}
+                  aria-label="Zoom in"
+                  className="rounded-md p-1 text-zinc-700 hover:bg-white"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleFitToContainer}
+                title={isZh ? '适配当前窗口' : 'Fit pattern in view'}
+                className="rounded-lg px-2 py-1 font-bold text-zinc-700 hover:bg-zinc-100"
+              >
+                {isZh ? '适配' : 'Fit'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRealScaleMode((v) => !v)}
+                title={
+                  isZh
+                    ? `按 ${pdfSize}mm 实物物理尺寸 1:1 显示`
+                    : `Toggle 1:1 physical screen size (${pdfSize}mm)`
+                }
+                className={`hidden items-center gap-1 rounded-lg px-2 py-1 font-bold transition md:inline-flex ${
+                  realScaleMode
+                    ? 'bg-teal-600 text-white'
+                    : 'text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                <Ruler className="h-3 w-3" />
+                1:1
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Reference Tracing Underlay / Overlay Bar (appears when any reference image is loaded) */}
-        {referenceImage && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs">
-            <span className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-950">
-              <Layers className="h-3.5 w-3.5 text-amber-700" />
-              {isZh ? '参考图' : 'Ref'}
-            </span>
+        {/* DESKTOP RIGHT SIDEBAR (lg+, collapsible; switches automatically to PlayModePanel!) */}
+        {desktopRightOpen && (
+          <aside className="hidden w-[276px] shrink-0 flex-col border-l border-zinc-200/80 bg-white p-3 lg:flex">
+            {renderInspectorBody()}
+          </aside>
+        )}
+      </div>
 
-            {/* Underlay vs Overlay toggle */}
-            <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => setRefLayer('under')}
-                className={`rounded-md px-2 py-0.5 transition ${
-                  refLayer === 'under'
-                    ? 'bg-amber-600 text-white'
-                    : 'text-amber-900 hover:bg-amber-50'
-                }`}
-              >
-                {isZh ? '垫底临摹' : 'Underlay'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setRefLayer('over')}
-                className={`rounded-md px-2 py-0.5 transition ${
-                  refLayer === 'over'
-                    ? 'bg-amber-600 text-white'
-                    : 'text-amber-900 hover:bg-amber-50'
-                }`}
-              >
-                {isZh ? '叠上修图' : 'Overlay'}
-              </button>
-            </div>
-
-            <div className="flex min-w-[110px] flex-1 items-center gap-2">
-              <input
-                type="range"
-                min={0}
-                max={0.9}
-                step={0.05}
-                value={refOpacity}
-                onChange={(e) => setRefOpacity(Number(e.target.value))}
-                aria-label={isZh ? '参考图透明度' : 'Reference opacity'}
-                className="min-w-0 flex-1 accent-amber-600"
-              />
-              <span className="w-8 text-right font-mono text-[11px] font-bold text-amber-900">
-                {Math.round(refOpacity * 100)}%
-              </span>
-            </div>
-
-            {/* Hold-to-Peek original image button */}
-            <button
-              type="button"
-              onPointerDown={() => setPeekingRef(true)}
-              onPointerUp={() => setPeekingRef(false)}
-              onPointerLeave={() => setPeekingRef(false)}
-              onPointerCancel={() => setPeekingRef(false)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold select-none transition ${
-                peekingRef
-                  ? 'border-amber-700 bg-amber-700 text-white'
-                  : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {isZh ? '按住看原图' : 'Hold to Peek'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => refFileInputRef.current?.click()}
-              className="shrink-0 rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-            >
-              {isZh ? '换图' : 'Swap'}
-            </button>
+      {/* ==================== MOBILE BOTTOM THUMB DOCK (<768px) ==================== */}
+      <div className="relative z-20 border-t border-zinc-200 bg-white px-2 py-1.5 md:hidden">
+        {workspaceMode === 'edit' && (
+          <div className="flex items-center justify-between gap-1">
+            {/* Active Color Ball → opens Palette/BOM Bottom Sheet */}
             <button
               type="button"
               onClick={() => {
-                setReferenceImage(null);
-                setRefOpacity(0);
-                setPeekingRef(false);
+                setRightTab('palette');
+                setMobileDrawerOpen(true);
               }}
-              title={isZh ? '移除参考图' : 'Remove reference image'}
-              className="shrink-0 rounded-lg px-1.5 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-200/70"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-900"
             >
-              ✕
+              <span
+                className="h-4 w-4 rounded-full border border-black/20"
+                style={{ backgroundColor: activeColor.hex }}
+              />
+              <span className="font-mono text-[11px]">{activeColor.code}</span>
             </button>
+
+            <div className="flex items-center gap-0.5">
+              {(
+                [
+                  { id: 'pencil', icon: <Pencil className="h-4 w-4" />, label: isZh ? '画笔' : 'Draw' },
+                  { id: 'eraser', icon: <Eraser className="h-4 w-4" />, label: isZh ? '橡皮' : 'Erase' },
+                  { id: 'bucket', icon: <PaintBucket className="h-4 w-4" />, label: isZh ? '填充' : 'Fill' },
+                  { id: 'eyedropper', icon: <Pipette className="h-4 w-4" />, label: isZh ? '吸管' : 'Pick' },
+                  { id: 'pan', icon: <Hand className="h-4 w-4" />, label: isZh ? '拖动' : 'Pan' },
+                ] as const
+              ).map((tb) => (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setTool(tb.id)}
+                  aria-label={tb.label}
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                    tool === tb.id
+                      ? 'bg-zinc-900 text-white'
+                      : 'text-zinc-600 hover:bg-zinc-100'
+                  }`}
+                >
+                  {tb.icon}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                aria-label={isZh ? '撤销' : 'Undo'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 disabled:opacity-30"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreToolsMenu((v) => !v)}
+                  aria-label={isZh ? '更多工具' : 'More tools'}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-100"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+                {showMoreToolsMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowMoreToolsMenu(false)}
+                    />
+                    <div className="absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTool('replace');
+                          setShowMoreToolsMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+                      >
+                        <Replace className="h-3.5 w-3.5" />
+                        {isZh ? '全局换色 (R)' : 'Swap Color (R)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMoreToolsMenu(false);
+                          refFileInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50"
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        {isZh ? '垫入参考图' : 'Reference Image'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleToggleClearOutline();
+                          setShowMoreToolsMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-sky-700 hover:bg-sky-50"
+                      >
+                        <ShieldPlus className="h-3.5 w-3.5" />
+                        {hasClearBeads
+                          ? isZh
+                            ? '移除透明加固边'
+                            : 'Strip Clear Edge'
+                          : isZh
+                            ? '外缘透明豆加固'
+                            : 'Clear Edge'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleFlipHorizontal();
+                          setShowMoreToolsMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <FlipHorizontal2 className="h-3.5 w-3.5" />
+                        {isZh ? '水平镜像' : 'Flip Horizontal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRightTab('bom');
+                          setMobileDrawerOpen(true);
+                          setShowMoreToolsMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <Palette className="h-3.5 w-3.5" />
+                        {isZh ? `物料清单 (${bom.length}色)` : `Bead List (${bom.length})`}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
-        {/* Scrollable Workbench Canvas */}
-        <div
-          ref={canvasContainerRef}
-          className="bg-pegboard studio-scroll flex min-h-[280px] w-full flex-1 items-center justify-center overflow-auto rounded-2xl border border-zinc-200 p-2.5 shadow-inner sm:min-h-[420px] sm:p-4"
-        >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={() => {
-              isPaintingRef.current = false;
-              setHoverInfo(null);
-            }}
-            className="touch-none cursor-crosshair rounded-md shadow-xs"
-          />
-        </div>
-
-        {/* Export Action Bar (PNG + SVG + 1:1 PDF + JSON) */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                exportPatternPng({
-                  title,
-                  width,
-                  height,
-                  brand,
-                  cells,
-                  renderMode,
-                  showCodes,
-                  boardSplit,
-                  locale,
-                });
-                onTrackEvent?.('export_pattern', {
-                  source: 'studio',
-                  format: 'png',
-                  brand,
-                  render_mode: renderMode,
-                });
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-zinc-800"
-            >
-              <Download className="h-3.5 w-3.5" />
-              PNG
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                exportPatternSvg({
-                  title,
-                  width,
-                  height,
-                  brand,
-                  cells,
-                  renderMode,
-                  showCodes,
-                  boardSplit,
-                  locale,
-                });
-                onTrackEvent?.('export_pattern', {
-                  source: 'studio',
-                  format: 'svg',
-                  brand,
-                  render_mode: renderMode,
-                });
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-zinc-900 hover:bg-zinc-100"
-            >
-              <FileCode2 className="h-3.5 w-3.5 text-teal-600" />
-              SVG
-            </button>
-
-            <div className="inline-flex items-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50">
-              <select
-                value={pdfSize}
-                onChange={(e) => setPdfSize(Number(e.target.value) as 2.6 | 5)}
-                aria-label="PDF bead size"
-                className="bg-transparent px-2 py-2 text-xs font-bold text-zinc-700 outline-none"
-              >
-                <option value={2.6}>2.6mm</option>
-                <option value={5}>5mm</option>
-              </select>
+        {workspaceMode === 'preview' && (
+          <div className="flex items-center justify-between gap-1 overflow-x-auto">
+            {modeButtons.map((mb) => (
               <button
+                key={mb.id}
                 type="button"
-                disabled={exportingPdf}
-                onClick={handleExportPdf}
-                className="inline-flex items-center gap-1.5 border-l border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-zinc-900 hover:bg-zinc-100 disabled:opacity-50"
+                onClick={() => {
+                  setRenderMode(mb.id);
+                  if (mb.id !== 'grid') setLastPreviewMode(mb.id);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold ${
+                  renderMode === mb.id
+                    ? 'bg-zinc-900 text-white'
+                    : 'bg-zinc-100 text-zinc-600'
+                }`}
               >
-                <FileDown className="h-3.5 w-3.5 text-rose-500" />
-                {exportingPdf
-                  ? isZh
-                    ? '生成中...'
-                    : 'Generating...'
-                  : isZh
-                    ? '1:1 PDF'
-                    : '1:1 PDF'}
+                {mb.icon}
+                {mb.label}
               </button>
-            </div>
+            ))}
           </div>
+        )}
 
+        {workspaceMode === 'play' && (
           <div className="flex items-center gap-1.5">
-            <input
-              ref={jsonInputRef}
-              type="file"
-              accept=".json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleImportProjectJson(f);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={handleExportProjectJson}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
-            >
-              <FileJson className="h-3.5 w-3.5" />
-              {isZh ? '保存' : 'Save'}
-            </button>
-            <button
-              type="button"
-              onClick={() => jsonInputRef.current?.click()}
-              className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
-            >
-              {isZh ? '打开' : 'Open'}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* RIGHT PANEL: Active Brush Color Picker & Live BOM with Inline Color Swap */}
-      <aside className="order-3 flex min-w-0 flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs sm:p-4 lg:col-span-3">
-        {/* Brush Swatch Selector */}
-        <div>
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-zinc-500 uppercase">
-              {isZh ? '当前画笔色号' : 'Active Brush'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-zinc-900">
-              <span
-                className="inline-block h-3.5 w-3.5 rounded-sm border border-black/15"
-                style={{ backgroundColor: activeColor.hex }}
-              />
-              {activeColor.code} {activeColor.name[locale]}
-            </span>
-          </div>
-
-          <div className="studio-scroll mt-2 grid max-h-[176px] grid-cols-6 gap-1.5 overflow-y-auto p-0.5">
-            {availableColors.map((c) => {
-              const selected = c.code === activeColor.code;
-              return (
-                <button
-                  key={c.code}
-                  type="button"
-                  title={`${c.code} ${c.name[locale]}`}
-                  onClick={() => {
-                    setActiveColorCode(c.code);
-                    if (tool === 'eraser') setTool('pencil');
-                  }}
-                  className={`flex h-8 items-center justify-center rounded-lg border font-mono text-[9px] font-extrabold transition ${
-                    selected
-                      ? 'scale-105 border-zinc-900 ring-2 ring-zinc-900'
-                      : 'border-black/10 hover:scale-105'
-                  }`}
-                  style={{
-                    backgroundColor: c.hex,
-                    color: getContrastText(c.hex),
-                  }}
-                >
-                  {c.code}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Live BOM List with Inline One-Click Swap */}
-        <div className="flex flex-1 flex-col border-t border-zinc-100 pt-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xs font-extrabold text-zinc-900 uppercase">
-                {isZh ? '实时用量清单 (BOM)' : 'Live Bead List (BOM)'}
-              </h2>
-              <p className="text-[11px] text-zinc-500">
-                {isZh
-                  ? `${bom.length} 色 · ${totalBeads} 颗（点 ⇄ 换成当前画笔色）`
-                  : `${bom.length} colors · ${totalBeads} beads (⇄ swaps to brush)`}
-              </p>
-            </div>
-            {spotlightCode && (
-              <button
-                type="button"
-                onClick={() => setSpotlightCode(null)}
-                className="text-[11px] font-bold text-rose-600 hover:underline"
-              >
-                {isZh ? '取消高亮' : 'Clear'}
-              </button>
-            )}
-          </div>
-
-          <div
-            className="studio-scroll mt-2.5 flex-1 space-y-1 overflow-y-auto pr-1"
-            style={{ maxHeight: 360 }}
-          >
-            {bom.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-400">
-                {isZh
-                  ? '在画布上绘画或上传图片即可统计豆量'
-                  : 'Upload an image or draw on the canvas to count beads'}
-              </div>
-            ) : (
-              bom.map((item) => {
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+              {playStats.byColor.map((item) => {
                 const isSpot = spotlightCode === item.color.code;
+                const isComplete = item.done >= item.total && item.total > 0;
                 return (
-                  <div
+                  <button
                     key={item.color.code}
-                    className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition ${
+                    type="button"
+                    onClick={() =>
+                      setSpotlightCode(isSpot ? null : item.color.code)
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
                       isSpot
-                        ? 'border-zinc-900 bg-zinc-900/5 ring-1 ring-zinc-900'
-                        : 'border-zinc-100 bg-white hover:border-zinc-300'
+                        ? 'border-zinc-900 bg-zinc-900 text-white'
+                        : isComplete
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-75'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-900'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSpotlightCode((prev) =>
-                          prev === item.color.code ? null : item.color.code
-                        );
-                        setActiveColorCode(item.color.code);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
-                      <span
-                        className="h-5 w-5 shrink-0 rounded-md border border-black/10"
-                        style={{ backgroundColor: item.color.hex }}
-                      />
-                      <span className="font-mono text-xs font-extrabold text-zinc-900">
-                        {item.color.code}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-xs text-zinc-600">
-                        {item.color.name[locale]}
-                      </span>
-                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-zinc-800">
-                        ×{item.count}
-                      </span>
-                    </button>
-
-                    {item.color.code !== activeColor.code && (
-                      <button
-                        type="button"
-                        onClick={() => handleInlineBomSwap(item.color.code)}
-                        title={
-                          isZh
-                            ? `将全部 ${item.color.code} 替换为当前画笔色 ${activeColor.code}`
-                            : `Replace all ${item.color.code} with ${activeColor.code}`
-                        }
-                        className="rounded-md p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Replace className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
+                    <span
+                      className="h-3.5 w-3.5 rounded-full border border-black/20"
+                      style={{ backgroundColor: item.color.hex }}
+                    />
+                    <span className="font-mono">{item.color.code}</span>
+                    <span className="font-mono text-[10px] opacity-80">
+                      {item.done}/{item.total}
+                    </span>
+                  </button>
                 );
-              })
-            )}
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="shrink-0 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            >
+              {isZh ? '清单' : 'List'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ==================== MOBILE BOTTOM SHEET / TABLET SLIDE-OVER DRAWER ==================== */}
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-end bg-zinc-950/40 backdrop-blur-[1px] md:items-stretch lg:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+        >
+          <div
+            className="flex h-[72vh] w-full flex-col rounded-t-3xl bg-white p-4 shadow-2xl md:h-full md:w-[320px] md:rounded-none md:rounded-l-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
+              <span className="text-xs font-extrabold text-zinc-900">
+                {workspaceMode === 'play'
+                  ? isZh
+                    ? '拼豆进度、分板与 1:1 透光校准'
+                    : 'Play Progress, Boards & 1:1 Lightbox'
+                  : isZh
+                    ? '色板与实时物料单'
+                    : 'Color Palette & Bead List'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label={isZh ? '关闭' : 'Close'}
+                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">{renderInspectorBody()}</div>
           </div>
         </div>
-      </aside>
+      )}
+
+      {/* ==================== SETTINGS POPOVER / BOTTOM SHEET ==================== */}
+      <StudioSettingsPopover
+        open={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        locale={locale}
+        title={title}
+        onTitleChange={setTitle}
+        brand={brand}
+        onBrandChange={handleBrandChange}
+        setFilter={setFilter}
+        onSetFilterChange={setSetFilter}
+        fullBrandColors={fullBrandColors}
+        ownedCodes={ownedCodes}
+        onToggleStashCode={toggleStashCode}
+        onPersistStash={persistStash}
+        width={width}
+        height={height}
+        lockAspect={lockAspect}
+        hasSourceImage={Boolean(sourceImage)}
+        imageAspect={imageAspect}
+        onResize={handleResizeDimensions}
+        onSetBoardSplit={setBoardSplit}
+        onSetPdfSize={setPdfSize}
+        onBlankCanvas={() => handleBlankCanvas(width, height)}
+        sizeSummary={{
+          miniW: stats.sizeCmMini.width,
+          miniH: stats.sizeCmMini.height,
+          boards52: stats.boards52.total,
+          midiW: stats.sizeCmMidi.width,
+          midiH: stats.sizeCmMidi.height,
+          boards29: stats.boards29.total,
+        }}
+      />
+
+      {/* ==================== BEAD PHOTO RECONSTRUCTOR MODAL ==================== */}
       <BeadPhotoImporter
         open={showBeadPhotoModal}
         locale={locale}
@@ -2409,9 +3012,11 @@ export default function BeadStudio({
           setHeight(res.height);
           setCells(res.cells);
           setSpotlightCode(null);
+          setActiveBoardIndex(null);
+          setWorkspaceMode('edit');
+          setRenderMode('grid');
           if (suggestedTitle) setTitle(suggestedTitle);
 
-          // Auto-attach the 1:1 aligned deskewed craft photo underneath/over for instant designer touch-up!
           if (res.alignedReferenceDataUrl) {
             const refImg = new Image();
             refImg.onload = () => {

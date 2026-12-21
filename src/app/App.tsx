@@ -205,7 +205,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-2 py-2.5 sm:px-4 sm:py-3.5">
         {tab === 'studio' ? (
           <BeadStudio
             locale={locale}

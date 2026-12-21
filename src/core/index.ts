@@ -4,6 +4,7 @@ export * from './color';
 export * from './pattern';
 export * from './converter';
 export * from './bead-photo-reconstruct';
+export * from './play-mode';
 export * from './canvas-draw';
 export * from './export-png';
 export * from './export-svg';
