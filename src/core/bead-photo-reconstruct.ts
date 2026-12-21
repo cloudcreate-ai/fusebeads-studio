@@ -36,6 +36,10 @@ export interface BeadPhotoReconstructResult {
   detectedAngleDeg: number;
   beadCount: number;
   colorCount: number;
+  /** Sub-pixel crop box in the deskewed working image matching the trimmed grid 1:1 */
+  cropBoxPx?: { x: number; y: number; w: number; h: number };
+  /** 1:1 grid-aligned deskewed craft photo data URL ready for Studio underlay tracing */
+  alignedReferenceDataUrl?: string;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -710,6 +714,12 @@ export function reconstructBeadPhotoFromRgba(
     detectedAngleDeg: Number(angle.toFixed(1)),
     beadCount,
     colorCount: finalCodes.size,
+    cropBoxPx: {
+      x: ox + minC * pitch,
+      y: oy + minR * pitch,
+      w: outW * pitch,
+      h: outH * pitch,
+    },
   };
 }
 
@@ -753,6 +763,34 @@ export function reconstructBeadPhoto(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, sx, sy, sw, sh, 0, 0, workW, workH);
   const imgData = ctx.getImageData(0, 0, workW, workH);
+  const res = reconstructBeadPhotoFromRgba(imgData.data, workW, workH, options);
 
-  return reconstructBeadPhotoFromRgba(imgData.data, workW, workH, options);
+  // Produce a crisp 1:1 grid-aligned deskewed reference image for Studio underlay/overlay touch-up
+  if (res.cropBoxPx && res.beadCount > 0) {
+    try {
+      const rotCanvas = document.createElement('canvas');
+      rotCanvas.width = workW;
+      rotCanvas.height = workH;
+      const rotCtx = rotCanvas.getContext('2d');
+      if (rotCtx) {
+        rotCtx.translate(workW / 2, workH / 2);
+        rotCtx.rotate((res.detectedAngleDeg * Math.PI) / 180);
+        rotCtx.drawImage(canvas, -workW / 2, -workH / 2);
+
+        const { x, y, w, h } = res.cropBoxPx;
+        const refCanvas = document.createElement('canvas');
+        refCanvas.width = Math.max(16, Math.round(w));
+        refCanvas.height = Math.max(16, Math.round(h));
+        const refCtx = refCanvas.getContext('2d');
+        if (refCtx) {
+          refCtx.drawImage(rotCanvas, x, y, w, h, 0, 0, refCanvas.width, refCanvas.height);
+          res.alignedReferenceDataUrl = refCanvas.toDataURL('image/jpeg', 0.9);
+        }
+      }
+    } catch {
+      // Ignore optional reference export failure
+    }
+  }
+
+  return res;
 }

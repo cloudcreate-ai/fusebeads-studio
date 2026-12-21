@@ -121,7 +121,9 @@ export default function BeadStudio({
   // Image conversion & fine-tune state
   const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
   const [referenceImage, setReferenceImage] = useState<HTMLImageElement | null>(null);
-  const [refOpacity, setRefOpacity] = useState(0); // 0..0.7
+  const [refOpacity, setRefOpacity] = useState(0); // 0..1
+  const [refLayer, setRefLayer] = useState<'under' | 'over'>('under');
+  const [peekingRef, setPeekingRef] = useState(false);
   const [imageAspect, setImageAspect] = useState(1);
   const [maxColors, setMaxColors] = useState(16);
   const [dither, setDither] = useState(false);
@@ -168,6 +170,7 @@ export default function BeadStudio({
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const refFileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const isPaintingRef = useRef(false);
   const strokeSavedRef = useRef(false);
@@ -737,6 +740,17 @@ export default function BeadStudio({
     ctx.fillStyle = renderMode === 'grid' ? '#FFFFFF' : '#F4F4F5';
     ctx.fillRect(ruler, ruler, width * cellSize, height * cellSize);
 
+    const showUnderlay = Boolean(referenceImage) && refLayer === 'under' && !peekingRef && refOpacity > 0;
+    const showOverlay = Boolean(referenceImage) && (peekingRef || (refLayer === 'over' && refOpacity > 0));
+
+    // Underlay Mode: Reference photo sits UNDER the grid so empty cells stay transparent for tracing!
+    if (showUnderlay && referenceImage) {
+      ctx.save();
+      ctx.globalAlpha = refOpacity;
+      ctx.drawImage(referenceImage, ruler, ruler, width * cellSize, height * cellSize);
+      ctx.restore();
+    }
+
     // Cells
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -746,8 +760,15 @@ export default function BeadStudio({
 
         if (!bead) {
           if (renderMode === 'grid') {
-            ctx.fillStyle = (x + y) % 2 === 0 ? '#FFFFFF' : '#F4F4F5';
-            ctx.fillRect(px, py, cellSize, cellSize);
+            if (showUnderlay) {
+              // Transparent cell with light tracing gridline so the underlay photo stays crisp
+              ctx.strokeStyle = 'rgba(24,24,27,0.16)';
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect(px + 0.25, py + 0.25, cellSize - 0.5, cellSize - 0.5);
+            } else {
+              ctx.fillStyle = (x + y) % 2 === 0 ? '#FFFFFF' : '#F4F4F5';
+              ctx.fillRect(px, py, cellSize, cellSize);
+            }
           }
           continue;
         }
@@ -770,10 +791,10 @@ export default function BeadStudio({
       }
     }
 
-    // Optional Reference Image Tracing Overlay
-    if (referenceImage && refOpacity > 0) {
+    // Overlay Mode (or Hold-to-Peek): Reference photo sits ON TOP of beads for instant accuracy comparison
+    if (showOverlay && referenceImage) {
       ctx.save();
-      ctx.globalAlpha = refOpacity;
+      ctx.globalAlpha = peekingRef ? 0.85 : refOpacity;
       ctx.drawImage(referenceImage, ruler, ruler, width * cellSize, height * cellSize);
       ctx.restore();
     }
@@ -831,6 +852,8 @@ export default function BeadStudio({
     spotlightCode,
     referenceImage,
     refOpacity,
+    refLayer,
+    peekingRef,
   ]);
 
   const getCellFromPointer = (clientX: number, clientY: number) => {
@@ -1726,6 +1749,51 @@ export default function BeadStudio({
           </div>
 
           <div className="flex items-center gap-1">
+            <input
+              ref={refFileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const img = new Image();
+                  img.onload = () => {
+                    setReferenceImage(img);
+                    setRefLayer('under');
+                    setRefOpacity((prev) => (prev > 0 ? prev : 0.45));
+                    emitStudioToast(
+                      isZh
+                        ? '已垫入参考底图（可切换垫底临摹 / 叠上对比）'
+                        : 'Reference image loaded (switch Underlay / Overlay anytime)',
+                      'info'
+                    );
+                  };
+                  img.src = String(reader.result);
+                };
+                reader.readAsDataURL(f);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => refFileInputRef.current?.click()}
+              title={
+                isZh
+                  ? '垫入一张参考底图进行临摹或修图（不会清空当前画布）'
+                  : 'Load a reference image behind/over the grid without clearing beads'
+              }
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                referenceImage
+                  ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:border-amber-400 hover:text-amber-800'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">{isZh ? '垫参考图' : 'Ref Image'}</span>
+            </button>
             <button
               type="button"
               onClick={handleToggleClearOutline}
@@ -1966,25 +2034,92 @@ export default function BeadStudio({
           </div>
         </div>
 
-        {/* Reference Tracing Overlay Bar (appears when any image was loaded) */}
+        {/* Reference Tracing Underlay / Overlay Bar (appears when any reference image is loaded) */}
         {referenceImage && (
-          <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs">
-            <span className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-900">
-              <Layers className="h-3.5 w-3.5" />
-              {isZh ? '临摹参考底图透明度' : 'Reference Overlay'}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs">
+            <span className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-950">
+              <Layers className="h-3.5 w-3.5 text-amber-700" />
+              {isZh ? '参考图' : 'Ref'}
             </span>
-            <input
-              type="range"
-              min={0}
-              max={0.7}
-              step={0.05}
-              value={refOpacity}
-              onChange={(e) => setRefOpacity(Number(e.target.value))}
-              className="flex-1 accent-amber-600"
-            />
-            <span className="w-9 text-right font-mono text-[11px] font-bold text-amber-900">
-              {Math.round(refOpacity * 100)}%
-            </span>
+
+            {/* Underlay vs Overlay toggle */}
+            <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setRefLayer('under')}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  refLayer === 'under'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-amber-900 hover:bg-amber-50'
+                }`}
+              >
+                {isZh ? '垫底临摹' : 'Underlay'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRefLayer('over')}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  refLayer === 'over'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-amber-900 hover:bg-amber-50'
+                }`}
+              >
+                {isZh ? '叠上修图' : 'Overlay'}
+              </button>
+            </div>
+
+            <div className="flex min-w-[110px] flex-1 items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={0.9}
+                step={0.05}
+                value={refOpacity}
+                onChange={(e) => setRefOpacity(Number(e.target.value))}
+                aria-label={isZh ? '参考图透明度' : 'Reference opacity'}
+                className="min-w-0 flex-1 accent-amber-600"
+              />
+              <span className="w-8 text-right font-mono text-[11px] font-bold text-amber-900">
+                {Math.round(refOpacity * 100)}%
+              </span>
+            </div>
+
+            {/* Hold-to-Peek original image button */}
+            <button
+              type="button"
+              onPointerDown={() => setPeekingRef(true)}
+              onPointerUp={() => setPeekingRef(false)}
+              onPointerLeave={() => setPeekingRef(false)}
+              onPointerCancel={() => setPeekingRef(false)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold select-none transition ${
+                peekingRef
+                  ? 'border-amber-700 bg-amber-700 text-white'
+                  : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {isZh ? '按住看原图' : 'Hold to Peek'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => refFileInputRef.current?.click()}
+              className="shrink-0 rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              {isZh ? '换图' : 'Swap'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReferenceImage(null);
+                setRefOpacity(0);
+                setPeekingRef(false);
+              }}
+              title={isZh ? '移除参考图' : 'Remove reference image'}
+              className="shrink-0 rounded-lg px-1.5 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-200/70"
+            >
+              ✕
+            </button>
           </div>
         )}
 
@@ -2270,13 +2405,26 @@ export default function BeadStudio({
         onImport={(res: BeadPhotoReconstructResult, suggestedTitle?: string) => {
           pushHistory(width, height, cells);
           setSourceImage(null);
-          setReferenceImage(null);
-          setRefOpacity(0);
           setWidth(res.width);
           setHeight(res.height);
           setCells(res.cells);
           setSpotlightCode(null);
           if (suggestedTitle) setTitle(suggestedTitle);
+
+          // Auto-attach the 1:1 aligned deskewed craft photo underneath/over for instant designer touch-up!
+          if (res.alignedReferenceDataUrl) {
+            const refImg = new Image();
+            refImg.onload = () => {
+              setReferenceImage(refImg);
+              setRefLayer('under');
+              setRefOpacity(0.45);
+            };
+            refImg.src = res.alignedReferenceDataUrl;
+          } else {
+            setReferenceImage(null);
+            setRefOpacity(0);
+          }
+
           onTrackEvent?.('bead_photo_reconstruct', {
             brand,
             width: res.width,
@@ -2286,8 +2434,8 @@ export default function BeadStudio({
           });
           emitStudioToast(
             isZh
-              ? `已反推 ${res.width}×${res.height} 拼豆图纸（${res.beadCount} 颗豆 · ${res.colorCount} 色）`
-              : `Reconstructed ${res.width}×${res.height} pattern (${res.beadCount} beads · ${res.colorCount} colors)`,
+              ? `已反推 ${res.width}×${res.height} 图纸，并自动垫入 1:1 对齐参考底图方便精修`
+              : `Reconstructed ${res.width}×${res.height} pattern with 1:1 aligned reference underlay`,
             'success'
           );
         }}
