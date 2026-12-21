@@ -1,6 +1,6 @@
 [package]
 name = "fusebeads-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source offline fuse bead pattern maker & cross-brand color converter."
 authors = ["FuseBeads.io Contributors"]
 license = "MIT"

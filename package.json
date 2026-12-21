@@ -1,6 +1,6 @@
 {
   "name": "@fusebeads/studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open-source, 100% browser-local & offline PWA fuse bead pattern maker, CIEDE2000 color matcher, and core engine powering FuseBeads.io.",
   "type": "module",
   "license": "MIT",
