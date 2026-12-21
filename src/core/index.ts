@@ -3,6 +3,7 @@ export * from './palettes';
 export * from './color';
 export * from './pattern';
 export * from './converter';
+export * from './bead-photo-reconstruct';
 export * from './canvas-draw';
 export * from './export-png';
 export * from './export-svg';

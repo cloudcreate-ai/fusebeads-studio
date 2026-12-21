@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Download,
   Eraser,
   Eye,
@@ -54,7 +55,9 @@ import { exportPatternSvg } from '../core/export-svg';
 import { exportTrueScalePdf } from '../core/export-pdf';
 import { emitStudioToast, saveExportFile } from '../core/save-file';
 import type { Locale } from '../core/types';
+import type { BeadPhotoReconstructResult } from '../core/bead-photo-reconstruct';
 import ExportToast from './ExportToast';
+import BeadPhotoImporter from './BeadPhotoImporter';
 
 type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg';
 
@@ -132,6 +135,7 @@ export default function BeadStudio({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [showUrlBar, setShowUrlBar] = useState(false);
+  const [showBeadPhotoModal, setShowBeadPhotoModal] = useState(false);
 
   // Drawing & view state
   const [tool, setTool] = useState<ToolMode>('pencil');
@@ -1106,7 +1110,7 @@ export default function BeadStudio({
           <p className="mt-0.5 text-[11px] text-zinc-500">
             {isZh ? '100% 浏览器本地处理，绝不上传' : '100% browser-local · never uploaded'}
           </p>
-          <div className="mt-2.5 flex items-center justify-center gap-1.5">
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -1114,6 +1118,19 @@ export default function BeadStudio({
             >
               <Upload className="h-3.5 w-3.5" />
               {isZh ? '选图' : 'Upload'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBeadPhotoModal(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              title={
+                isZh
+                  ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
+                  : 'Reconstruct an exact pattern from a finished fuse-bead photo'
+              }
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {isZh ? '实物转图纸' : 'Bead Photo'}
             </button>
             <button
               type="button"
@@ -1654,6 +1671,14 @@ export default function BeadStudio({
             >
               <Upload className="h-3.5 w-3.5" />
               {isZh ? '传图转拼豆' : 'Upload Photo'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBeadPhotoModal(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {isZh ? '实物转图纸' : 'Bead Photo'}
             </button>
             <button
               type="button"
@@ -2243,6 +2268,38 @@ export default function BeadStudio({
           </div>
         </div>
       </aside>
+      <BeadPhotoImporter
+        open={showBeadPhotoModal}
+        locale={locale}
+        brand={brand}
+        setFilter={setFilter}
+        ownedCodes={ownedCodes}
+        onClose={() => setShowBeadPhotoModal(false)}
+        onImport={(res: BeadPhotoReconstructResult, suggestedTitle?: string) => {
+          pushHistory(width, height, cells);
+          setSourceImage(null);
+          setReferenceImage(null);
+          setRefOpacity(0);
+          setWidth(res.width);
+          setHeight(res.height);
+          setCells(res.cells);
+          setSpotlightCode(null);
+          if (suggestedTitle) setTitle(suggestedTitle);
+          onTrackEvent?.('bead_photo_reconstruct', {
+            brand,
+            width: res.width,
+            height: res.height,
+            beads: res.beadCount,
+            colors: res.colorCount,
+          });
+          emitStudioToast(
+            isZh
+              ? `已反推 ${res.width}×${res.height} 拼豆图纸（${res.beadCount} 颗豆 · ${res.colorCount} 色）`
+              : `Reconstructed ${res.width}×${res.height} pattern (${res.beadCount} beads · ${res.colorCount} colors)`,
+            'success'
+          );
+        }}
+      />
       <ExportToast />
     </div>
   );
