@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, Crop, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
+import { Camera, Check, Crop, RotateCcw, RotateCw, Sparkles, Upload, X } from 'lucide-react';
 import {
   reconstructBeadPhoto,
   type BeadPhotoCropRect,
@@ -22,6 +22,58 @@ export interface BeadPhotoImporterProps {
 const FULL_CROP: BeadPhotoCropRect = { x: 0, y: 0, w: 1, h: 1 };
 const COLOR_PRESETS = [6, 8, 12, 16, 0] as const;
 
+/**
+ * Rotate a source image cleanly onto an expanded offscreen canvas (capped at 1200px for speed)
+ * so corners are never clipped and edges are filled with the sampled border tone instead of black.
+ */
+function renderRotatedDataUrl(img: HTMLImageElement, angleDeg: number): string {
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  const scale = Math.min(1, 1200 / Math.max(srcW, srcH));
+  const w = Math.max(16, Math.round(srcW * scale));
+  const h = Math.max(16, Math.round(srcH * scale));
+
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const outW = Math.max(16, Math.round(w * cos + h * sin));
+  const outH = Math.max(16, Math.round(w * sin + h * cos));
+
+  // Sample corner color so rotated empty corners blend smoothly with the photo background
+  let fillStyle = '#B8B2AA';
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 8;
+    probe.height = 8;
+    const pctx = probe.getContext('2d');
+    if (pctx) {
+      pctx.drawImage(img, 0, 0, 8, 8);
+      const d = pctx.getImageData(0, 0, 8, 8).data;
+      const r = Math.round((d[0] + d[28] + d[224] + d[252]) / 4);
+      const g = Math.round((d[1] + d[29] + d[225] + d[253]) / 4);
+      const b = Math.round((d[2] + d[30] + d[226] + d[254]) / 4);
+      fillStyle = `rgb(${r},${g},${b})`;
+    }
+  } catch {
+    // ignore
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img.src;
+
+  ctx.fillStyle = fillStyle;
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.translate(outW / 2, outH / 2);
+  ctx.rotate(rad);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
 export default function BeadPhotoImporter({
   open,
   locale,
@@ -34,6 +86,11 @@ export default function BeadPhotoImporter({
   const isZh = locale === 'zh';
 
   const [photoImg, setPhotoImg] = useState<HTMLImageElement | null>(null);
+  const [rotatedImg, setRotatedImg] = useState<HTMLImageElement | null>(null);
+  const [quarterDeg, setQuarterDeg] = useState<number>(0); // 0, 90, 180, 270
+  const [fineDeg, setFineDeg] = useState<number>(0); // -45..+45
+  const rotationDeg = quarterDeg + fineDeg;
+  const [showAlignGrid, setShowAlignGrid] = useState<boolean>(false);
   const [photoName, setPhotoName] = useState<string>('');
   const [crop, setCrop] = useState<BeadPhotoCropRect>(FULL_CROP);
   const [draftCrop, setDraftCrop] = useState<BeadPhotoCropRect | null>(null);
@@ -55,6 +112,9 @@ export default function BeadPhotoImporter({
       const img = new Image();
       img.onload = () => {
         setPhotoImg(img);
+        setRotatedImg(img);
+        setQuarterDeg(0);
+        setFineDeg(0);
         setPhotoName(file.name.replace(/\.[^.]+$/, ''));
         setCrop(FULL_CROP);
         setDraftCrop(null);
@@ -93,10 +153,33 @@ export default function BeadPhotoImporter({
     };
   }, [open, loadFile, onClose]);
 
-  // Run fast local reconstruction whenever photo, crop, or simple knobs change
+  // Bake rotated image whenever source photo or rotation angle changes
   useEffect(() => {
-    if (!open || !photoImg) return;
-    const res = reconstructBeadPhoto(photoImg, crop, {
+    if (!photoImg) {
+      setRotatedImg(null);
+      return;
+    }
+    const normDeg = ((rotationDeg % 360) + 360) % 360;
+    if (normDeg === 0) {
+      setRotatedImg(photoImg);
+      return;
+    }
+    let cancelled = false;
+    const dataUrl = renderRotatedDataUrl(photoImg, rotationDeg);
+    const nextImg = new Image();
+    nextImg.onload = () => {
+      if (!cancelled) setRotatedImg(nextImg);
+    };
+    nextImg.src = dataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [photoImg, rotationDeg]);
+
+  // Run fast local reconstruction whenever working photo, crop, or simple knobs change
+  useEffect(() => {
+    if (!open || !rotatedImg) return;
+    const res = reconstructBeadPhoto(rotatedImg, crop, {
       brand,
       setFilter,
       ownedCodes: setFilter === 'stash' ? ownedCodes : undefined,
@@ -109,7 +192,7 @@ export default function BeadPhotoImporter({
     setResult(res);
   }, [
     open,
-    photoImg,
+    rotatedImg,
     crop,
     brand,
     setFilter,
@@ -338,11 +421,22 @@ export default function BeadPhotoImporter({
                       className="relative max-h-full max-w-full cursor-crosshair touch-none"
                     >
                       <img
-                        src={photoImg.src}
+                        src={(rotatedImg ?? photoImg).src}
                         alt="Uploaded bead craft"
                         draggable={false}
                         className="block max-h-[380px] max-w-full rounded-lg object-contain"
                       />
+                      {/* Alignment Crosshair Guide while rotating photo */}
+                      {showAlignGrid && (
+                        <div className="pointer-events-none absolute inset-0 grid grid-cols-4 grid-rows-4">
+                          {Array.from({ length: 16 }).map((_, idx) => (
+                            <div
+                              key={idx}
+                              className="border border-cyan-300/45"
+                            />
+                          ))}
+                        </div>
+                      )}
                       {/* Crop Selection Overlay */}
                       {(isCropped || draftCrop) && (
                         <div
@@ -356,6 +450,70 @@ export default function BeadPhotoImporter({
                         />
                       )}
                     </div>
+                  </div>
+
+                  {/* Quick Photo Straighten / Rotate Bar */}
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuarterDeg((d) => (d + 270) % 360);
+                        setCrop(FULL_CROP);
+                        setPitchOverride(null);
+                      }}
+                      title={isZh ? '逆时针旋转 90°' : 'Rotate 90° counter-clockwise'}
+                      className="inline-flex items-center gap-0.5 rounded-md border border-zinc-200 bg-white px-2 py-1 font-bold text-zinc-700 hover:bg-zinc-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      90°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuarterDeg((d) => (d + 90) % 360);
+                        setCrop(FULL_CROP);
+                        setPitchOverride(null);
+                      }}
+                      title={isZh ? '顺时针旋转 90°' : 'Rotate 90° clockwise'}
+                      className="inline-flex items-center gap-0.5 rounded-md border border-zinc-200 bg-white px-2 py-1 font-bold text-zinc-700 hover:bg-zinc-100"
+                    >
+                      <RotateCw className="h-3 w-3" />
+                      90°
+                    </button>
+                    <input
+                      type="range"
+                      min={-45}
+                      max={45}
+                      step={1}
+                      value={fineDeg}
+                      onPointerDown={() => setShowAlignGrid(true)}
+                      onPointerUp={() => setShowAlignGrid(false)}
+                      onBlur={() => setShowAlignGrid(false)}
+                      onChange={(e) => {
+                        setFineDeg(Number(e.target.value));
+                        setCrop(FULL_CROP);
+                        setPitchOverride(null);
+                      }}
+                      aria-label={isZh ? '微调照片旋转角度' : 'Fine straighten photo angle'}
+                      className="min-w-[80px] flex-1 accent-rose-500"
+                    />
+                    <span className="w-10 text-right font-mono font-bold text-zinc-700">
+                      {rotationDeg > 0 ? `+${rotationDeg}°` : `${rotationDeg}°`}
+                    </span>
+                    {rotationDeg !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuarterDeg(0);
+                          setFineDeg(0);
+                          setCrop(FULL_CROP);
+                          setPitchOverride(null);
+                        }}
+                        className="rounded-md px-1.5 py-0.5 font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        {isZh ? '归零' : '0°'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
