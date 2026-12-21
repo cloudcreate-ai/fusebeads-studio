@@ -1662,38 +1662,30 @@ export default function BeadStudio({
       {/* CENTER STAGE: Editor Toolbar + Interactive Canvas + Export Bar (FIRST on mobile/tablet!) */}
       <section className="order-1 flex min-w-0 flex-col gap-3 sm:gap-3.5 lg:order-2 lg:col-span-6">
         {/* Mobile & Tablet Quick Upload / Brand Strip above canvas so first screen is immediately actionable */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2 shadow-xs lg:hidden">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-1.5 rounded-2xl border border-zinc-200 bg-white px-2.5 py-2 shadow-xs lg:hidden">
+          <div className="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
             >
               <Upload className="h-3.5 w-3.5" />
-              {isZh ? '传图转拼豆' : 'Upload Photo'}
+              {isZh ? '传图' : 'Upload'}
             </button>
             <button
               type="button"
               onClick={() => setShowBeadPhotoModal(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
             >
               <Camera className="h-3.5 w-3.5" />
-              {isZh ? '实物转图纸' : 'Bead Photo'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowUrlBar((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              URL
+              {isZh ? '实物转图' : 'Bead Photo'}
             </button>
           </div>
           <select
             value={brand}
             onChange={(e) => handleBrandChange(e.target.value as BrandId)}
             aria-label={isZh ? '选择拼豆品牌' : 'Select bead brand'}
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none"
+            className="min-w-0 shrink rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-900 outline-none"
           >
             {PALETTE_LIST.map((p) => (
               <option key={p.id} value={p.id}>
