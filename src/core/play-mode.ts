@@ -196,3 +196,100 @@ export function getColorIndicesInSlice(
   }
   return indices;
 }
+
+export interface RunLengthBadge {
+  axis: 'h' | 'v';
+  startX: number; // local slice col
+  startY: number; // local slice row
+  length: number;
+  centerX: number; // in local cell coordinates
+  centerY: number; // in local cell coordinates
+}
+
+/**
+ * Finds contiguous horizontal and vertical runs of >= minRun unchecked beads for `targetCode`
+ * inside the visible slice, so crafters in Play Mode never have to count long stretches by eye.
+ */
+export function computeRunLengthBadges(
+  width: number,
+  height: number,
+  cells: Array<BeadColor | null>,
+  targetCode: string | null,
+  checkedSet: ReadonlySet<number>,
+  slice?: Pick<BoardSlice, 'x0' | 'y0' | 'x1' | 'y1'> | null,
+  minRun = 4
+): RunLengthBadge[] {
+  if (!targetCode) return [];
+  const x0 = slice ? Math.max(0, slice.x0) : 0;
+  const y0 = slice ? Math.max(0, slice.y0) : 0;
+  const x1 = slice ? Math.min(width, slice.x1) : width;
+  const y1 = slice ? Math.min(height, slice.y1) : height;
+  const viewW = x1 - x0;
+  const viewH = y1 - y0;
+  if (viewW <= 0 || viewH <= 0) return [];
+
+  const isMatch = (lx: number, ly: number) => {
+    const idx = (y0 + ly) * width + (x0 + lx);
+    return !checkedSet.has(idx) && cells[idx]?.code === targetCode;
+  };
+
+  const badges: RunLengthBadge[] = [];
+  const coveredH = new Uint8Array(viewW * viewH);
+
+  // 1. Horizontal runs (row by row)
+  for (let ly = 0; ly < viewH; ly++) {
+    let lx = 0;
+    while (lx < viewW) {
+      if (!isMatch(lx, ly)) {
+        lx++;
+        continue;
+      }
+      const start = lx;
+      while (lx < viewW && isMatch(lx, ly)) lx++;
+      const len = lx - start;
+      if (len >= minRun) {
+        badges.push({
+          axis: 'h',
+          startX: start,
+          startY: ly,
+          length: len,
+          centerX: start + len / 2,
+          centerY: ly + 0.5,
+        });
+        for (let k = start; k < lx; k++) coveredH[ly * viewW + k] = 1;
+      }
+    }
+  }
+
+  // 2. Vertical runs (only when not predominantly covered by horizontal runs)
+  for (let lx = 0; lx < viewW; lx++) {
+    let ly = 0;
+    while (ly < viewH) {
+      if (!isMatch(lx, ly)) {
+        ly++;
+        continue;
+      }
+      const start = ly;
+      while (ly < viewH && isMatch(lx, ly)) ly++;
+      const len = ly - start;
+      if (len >= minRun) {
+        let overlap = 0;
+        for (let k = start; k < ly; k++) {
+          if (coveredH[k * viewW + lx]) overlap++;
+        }
+        if (overlap < len / 2) {
+          badges.push({
+            axis: 'v',
+            startX: lx,
+            startY: start,
+            length: len,
+            centerX: lx + 0.5,
+            centerY: start + len / 2,
+          });
+        }
+      }
+    }
+  }
+
+  return badges;
+}

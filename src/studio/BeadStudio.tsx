@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Crosshair,
   Download,
   Eraser,
   Eye,
@@ -20,8 +21,10 @@ import {
   ImagePlus,
   Layers,
   Link2,
+  Lock,
   Maximize2,
   Minimize2,
+  Moon,
   MoreHorizontal,
   PaintBucket,
   Palette,
@@ -68,6 +71,7 @@ import {
   computeBoardGrid,
   computePatternSignature,
   computePlayStats,
+  computeRunLengthBadges,
   getColorIndicesInSlice,
 } from '../core/play-mode';
 import {
@@ -212,14 +216,53 @@ export default function BeadStudio({
     bead: BeadColor | null;
   } | null>(null);
 
-  // Play Mode state (board slice, check-off persistence, pan vs tap, wake lock)
+  // Play Mode state (board slice, check-off persistence, pan vs tap, wake lock, run badges, lightbox lock)
   const [activeBoardIndex, setActiveBoardIndex] = useState<number | null>(null);
   const [checkedCells, setCheckedCells] = useState<Set<number>>(new Set());
   const [playPanMode, setPlayPanMode] = useState(false);
+  const [showRunBadges, setShowRunBadges] = useState(true);
+  const [playLocked, setPlayLocked] = useState(false);
+  const [lightboxDark, setLightboxDark] = useState(false);
+  const [unlockHoldProgress, setUnlockHoldProgress] = useState(0);
+  const unlockHoldRafRef = useRef<number | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const wakeLockSupported =
     typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+  // Dotpict-style Precision Cursor Mode (zero finger occlusion on small screens)
+  const [cursorMode, setCursorMode] = useState(false);
+  const [cursorPos, setCursorPos] = useState({ x: 8, y: 8 });
+  const cursorPosRef = useRef(cursorPos);
+  cursorPosRef.current = cursorPos;
+  const cursorTrackpadRef = useRef<{
+    pointerId: number;
+    lastX: number;
+    lastY: number;
+    carryX: number;
+    carryY: number;
+  } | null>(null);
+  const cursorContinuousRef = useRef<'dot' | 'erase' | null>(null);
+
+  // Multi-touch gesture arbitration (50-180ms accidental dot rollback, pinch-zoom, 2/3-finger tap undo/redo)
+  const activePointersRef = useRef<
+    Map<number, { x: number; y: number; startX: number; startY: number }>
+  >(new Map());
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    lastMidX: number;
+    lastMidY: number;
+  } | null>(null);
+  const multiTapRef = useRef<{
+    maxPointers: number;
+    startTime: number;
+    moved: boolean;
+  } | null>(null);
+  const pendingStrokeRef = useRef<{
+    startedAt: number;
+    snapshot: HistorySnapshot;
+  } | null>(null);
 
   // Export & DnD state
   const [pdfSize, setPdfSize] = useState<2.6 | 5>(5);
@@ -393,7 +436,28 @@ export default function BeadStudio({
     [width, height, cells, checkedCells, activeBoardSlice]
   );
 
-  // Wake Lock management for Play Mode
+  // Clamp cursorPos when grid dimensions change
+  useEffect(() => {
+    setCursorPos((prev) => ({
+      x: Math.max(0, Math.min(width - 1, prev.x)),
+      y: Math.max(0, Math.min(height - 1, prev.y)),
+    }));
+  }, [width, height]);
+
+  const runLengthBadges = useMemo(() => {
+    if (workspaceMode !== 'play' || !showRunBadges || !spotlightCode) return [];
+    return computeRunLengthBadges(
+      width,
+      height,
+      cells,
+      spotlightCode,
+      checkedCells,
+      activeBoardSlice,
+      4
+    );
+  }, [workspaceMode, showRunBadges, spotlightCode, width, height, cells, checkedCells, activeBoardSlice]);
+
+  // Wake Lock management: auto-request in Play Mode, release when leaving
   const releaseWakeLock = useCallback(async () => {
     const sentinel = wakeLockRef.current;
     wakeLockRef.current = null;
@@ -433,13 +497,52 @@ export default function BeadStudio({
   }, [wakeLockActive, releaseWakeLock, requestWakeLock]);
 
   useEffect(() => {
-    if (workspaceMode !== 'play') {
+    if (workspaceMode === 'play') {
+      void requestWakeLock();
+    } else {
+      setPlayLocked(false);
       void releaseWakeLock();
     }
     return () => {
       void releaseWakeLock();
     };
-  }, [workspaceMode, releaseWakeLock]);
+  }, [workspaceMode, requestWakeLock, releaseWakeLock]);
+
+  const cancelUnlockHold = useCallback(() => {
+    if (unlockHoldRafRef.current !== null) {
+      cancelAnimationFrame(unlockHoldRafRef.current);
+      unlockHoldRafRef.current = null;
+    }
+    setUnlockHoldProgress(0);
+  }, []);
+
+  const startUnlockHold = useCallback(() => {
+    cancelUnlockHold();
+    const start = performance.now();
+    const durationMs = 1150;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / durationMs);
+      setUnlockHoldProgress(p);
+      if (p >= 1) {
+        unlockHoldRafRef.current = null;
+        setUnlockHoldProgress(0);
+        setPlayLocked(false);
+        emitStudioToast(
+          isZh ? '已解除防误触锁屏' : 'Screen lock released',
+          'info'
+        );
+        return;
+      }
+      unlockHoldRafRef.current = requestAnimationFrame(step);
+    };
+    unlockHoldRafRef.current = requestAnimationFrame(step);
+  }, [cancelUnlockHold, isZh]);
+
+  useEffect(() => {
+    return () => {
+      if (unlockHoldRafRef.current !== null) cancelAnimationFrame(unlockHoldRafRef.current);
+    };
+  }, []);
 
   const pushHistory = useCallback(
     (snapWidth: number, snapHeight: number, snapCells: Array<BeadColor | null>) => {
@@ -741,6 +844,7 @@ export default function BeadStudio({
     setShowImportMenu(false);
     setShowExportMenu(false);
     setShowMoreToolsMenu(false);
+    if (next !== 'edit') setCursorMode(false);
     if (next === 'edit') {
       setRenderMode('grid');
       setActiveBoardIndex(null);
@@ -1071,12 +1175,13 @@ export default function BeadStudio({
     canvas.style.height = `${logicalH}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = '#FAFAF9';
+    const isDarkLightbox = workspaceMode === 'play' && lightboxDark;
+    ctx.fillStyle = isDarkLightbox ? '#09090B' : '#FAFAF9';
     ctx.fillRect(0, 0, logicalW, logicalH);
 
     // Coordinate numbers (shows global 1-based bead coordinates even when sliced to a single board!)
     if (ruler > 0) {
-      ctx.fillStyle = '#71717A';
+      ctx.fillStyle = isDarkLightbox ? '#A1A1AA' : '#71717A';
       ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1095,7 +1200,11 @@ export default function BeadStudio({
       }
     }
 
-    ctx.fillStyle = renderMode === 'grid' ? '#FFFFFF' : '#F4F4F5';
+    ctx.fillStyle = isDarkLightbox
+      ? '#111114'
+      : renderMode === 'grid'
+        ? '#FFFFFF'
+        : '#F4F4F5';
     ctx.fillRect(ruler, ruler, viewW * cellSize, viewH * cellSize);
 
     const allowRef = workspaceMode !== 'play' && Boolean(referenceImage);
@@ -1126,7 +1235,13 @@ export default function BeadStudio({
               ctx.lineWidth = 0.5;
               ctx.strokeRect(px + 0.25, py + 0.25, cellSize - 0.5, cellSize - 0.5);
             } else {
-              ctx.fillStyle = (gx + gy) % 2 === 0 ? '#FFFFFF' : '#F4F4F5';
+              ctx.fillStyle = isDarkLightbox
+                ? (gx + gy) % 2 === 0
+                  ? '#111114'
+                  : '#18181B'
+                : (gx + gy) % 2 === 0
+                  ? '#FFFFFF'
+                  : '#F4F4F5';
               ctx.fillRect(px, py, cellSize, cellSize);
             }
           }
@@ -1220,9 +1335,88 @@ export default function BeadStudio({
       ctx.setLineDash([]);
     }
 
-    ctx.strokeStyle = '#27272A';
+    ctx.strokeStyle = isDarkLightbox ? '#3F3F46' : '#27272A';
     ctx.lineWidth = 1.25;
     ctx.strokeRect(ruler, ruler, viewW * cellSize, viewH * cellSize);
+
+    // Play Mode Run-Length Count Badges (e.g. "6" centered over contiguous 4+ spotlight runs)
+    if (workspaceMode === 'play' && showRunBadges && runLengthBadges.length > 0 && cellSize >= 10) {
+      ctx.save();
+      for (const b of runLengthBadges) {
+        // Subtle span outline along the contiguous run
+        const rx = ruler + b.startX * cellSize;
+        const ry = ruler + b.startY * cellSize;
+        const rw = (b.axis === 'h' ? b.length : 1) * cellSize;
+        const rh = (b.axis === 'v' ? b.length : 1) * cellSize;
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rx + 0.75, ry + 0.75, rw - 1.5, rh - 1.5);
+
+        // High-contrast floating count pill centered on the run
+        const cx = ruler + b.centerX * cellSize;
+        const cy = ruler + b.centerY * cellSize;
+        const label = String(b.length);
+        const fontSize = Math.max(9.5, Math.min(13, Math.round(cellSize * 0.56)));
+        ctx.font = `800 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
+        const textW = ctx.measureText(label).width;
+        const pillW = Math.max(fontSize + 7, textW + 9);
+        const pillH = fontSize + 5;
+
+        ctx.fillStyle = '#18181B';
+        ctx.beginPath();
+        ctx.roundRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH, pillH / 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cx, cy + 0.5);
+      }
+      ctx.restore();
+    }
+
+    // Dotpict-style Precision Cursor Reticle (zero finger occlusion in Edit Mode)
+    if (workspaceMode === 'edit' && cursorMode) {
+      const lx = cursorPos.x - viewX0;
+      const ly = cursorPos.y - viewY0;
+      if (lx >= 0 && lx < viewW && ly >= 0 && ly < viewH) {
+        const px = ruler + lx * cellSize;
+        const py = ruler + ly * cellSize;
+        ctx.save();
+        // Faint row & column guide rails
+        ctx.fillStyle = 'rgba(225, 29, 72, 0.08)';
+        ctx.fillRect(ruler, py, viewW * cellSize, cellSize);
+        ctx.fillRect(px, ruler, cellSize, viewH * cellSize);
+
+        // Double-ring high-contrast reticle box around target cell
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.5;
+        ctx.strokeRect(px - 1, py - 1, cellSize + 2, cellSize + 2);
+        ctx.strokeStyle = '#E11D48';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px - 1, py - 1, cellSize + 2, cellSize + 2);
+
+        // Floating coordinate tag above (or below if on top row)
+        const tag = `${cursorPos.x + 1},${cursorPos.y + 1}`;
+        ctx.font = '700 9.5px "JetBrains Mono", ui-monospace, monospace';
+        const tw = ctx.measureText(tag).width + 8;
+        const th = 15;
+        const tx = Math.max(ruler, Math.min(logicalW - tw - 2, px + cellSize / 2 - tw / 2));
+        const ty = py - th - 4 >= 2 ? py - th - 4 : py + cellSize + 4;
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.roundRect(tx, ty, tw, th, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, tx + tw / 2, ty + th / 2 + 0.5);
+        ctx.restore();
+      }
+    }
   }, [
     cells,
     width,
@@ -1244,6 +1438,11 @@ export default function BeadStudio({
     peekingRef,
     workspaceMode,
     checkedCells,
+    lightboxDark,
+    showRunBadges,
+    runLengthBadges,
+    cursorMode,
+    cursorPos,
   ]);
 
   const getCellFromPointer = (clientX: number, clientY: number) => {
@@ -1364,15 +1563,122 @@ export default function BeadStudio({
     }
   };
 
+  const applyCursorAction = useCallback(
+    (action: 'dot' | 'erase' | 'pick', isInitial: boolean) => {
+      const { x, y } = cursorPosRef.current;
+      const idx = y * width + x;
+      if (idx < 0 || idx >= cells.length) return;
+
+      if (action === 'pick') {
+        const picked = cells[idx];
+        if (picked) {
+          setActiveColorCode(picked.code);
+          emitStudioToast(
+            isZh ? `已吸取 ${picked.code} ${picked.name[locale]}` : `Picked ${picked.code}`,
+            'info'
+          );
+        }
+        return;
+      }
+
+      if (sourceImage) setSourceImage(null);
+
+      if (action === 'dot' && isInitial && (tool === 'bucket' || tool === 'replace')) {
+        applyToolAt(x, y, true);
+        return;
+      }
+
+      const nextVal = action === 'dot' ? activeColor : null;
+      if (cells[idx]?.code === nextVal?.code) return;
+      if (isInitial || !strokeSavedRef.current) {
+        pushHistory(width, height, cells);
+        strokeSavedRef.current = true;
+      }
+      setCells((prev) => {
+        const copy = prev.slice();
+        copy[idx] = nextVal;
+        return copy;
+      });
+    },
+    [width, cells, sourceImage, tool, activeColor, pushHistory, isZh, locale]
+  );
+
   const isPanActive =
     (workspaceMode === 'play' && playPanMode) ||
-    (workspaceMode !== 'play' && tool === 'pan');
+    (workspaceMode !== 'play' && !cursorMode && tool === 'pan');
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // Locked lightbox mode in Play Mode blocks all canvas taps/pans/pinches cleanly
+    if (workspaceMode === 'play' && playLocked) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+    });
+
+    const pointerCount = activePointersRef.current.size;
+
+    // Multi-touch gesture arbitration (pinch-zoom + 2-finger pan + accidental dot rollback + 2/3-finger tap undo/redo)
+    if (pointerCount >= 2) {
+      isPaintingRef.current = false;
+      panStartRef.current = null;
+      cursorTrackpadRef.current = null;
+
+      // Rollback any accidental 1st-finger bead stroke started within the last 180ms!
+      const pending = pendingStrokeRef.current;
+      if (pending && performance.now() - pending.startedAt <= 180) {
+        pendingStrokeRef.current = null;
+        strokeSavedRef.current = false;
+        setWidth(pending.snapshot.width);
+        setHeight(pending.snapshot.height);
+        setCells(pending.snapshot.cells);
+        setUndoStack((u) => (u.length > 0 ? u.slice(0, -1) : u));
+      }
+
+      if (!multiTapRef.current) {
+        multiTapRef.current = {
+          maxPointers: pointerCount,
+          startTime: performance.now(),
+          moved: false,
+        };
+      } else {
+        multiTapRef.current.maxPointers = Math.max(
+          multiTapRef.current.maxPointers,
+          pointerCount
+        );
+      }
+
+      if (pointerCount === 2) {
+        const pts = Array.from(activePointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchRef.current = {
+          startDist: Math.max(10, dist),
+          startZoom: zoom,
+          lastMidX: (pts[0].x + pts[1].x) / 2,
+          lastMidY: (pts[0].y + pts[1].y) / 2,
+        };
+      }
+      return;
+    }
+
+    // Single-finger Dotpict Precision Cursor trackpad movement (never paints under finger!)
+    if (workspaceMode === 'edit' && cursorMode) {
+      cursorTrackpadRef.current = {
+        pointerId: e.pointerId,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        carryX: 0,
+        carryY: 0,
+      };
+      return;
+    }
+
     if (isPanActive) {
       const el = canvasContainerRef.current;
       if (el) {
-        e.currentTarget.setPointerCapture(e.pointerId);
         panStartRef.current = {
           x: e.clientX,
           y: e.clientY,
@@ -1384,15 +1690,93 @@ export default function BeadStudio({
     }
     if (workspaceMode === 'preview') return;
 
-    e.currentTarget.setPointerCapture(e.pointerId);
     isPaintingRef.current = true;
     strokeSavedRef.current = false;
     playDragTargetRef.current = null;
+    pendingStrokeRef.current =
+      workspaceMode === 'edit'
+        ? {
+            startedAt: performance.now(),
+            snapshot: { width, height, cells: cells.slice() },
+          }
+        : null;
     const hit = getCellFromPointer(e.clientX, e.clientY);
     if (hit) applyToolAt(hit.x, hit.y, true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (workspaceMode === 'play' && playLocked) return;
+
+    const tracked = activePointersRef.current.get(e.pointerId);
+    if (tracked) {
+      tracked.x = e.clientX;
+      tracked.y = e.clientY;
+      if (
+        multiTapRef.current &&
+        Math.hypot(e.clientX - tracked.startX, e.clientY - tracked.startY) > 12
+      ) {
+        multiTapRef.current.moved = true;
+      }
+    }
+
+    // Active 2-finger pinch-zoom & smooth pan
+    if (activePointersRef.current.size >= 2 && pinchRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+
+      const ratio = dist / pinchRef.current.startDist;
+      if (Math.abs(ratio - 1) > 0.04) {
+        const nextZoom = Math.max(
+          0.35,
+          Math.min(2.5, Math.round(pinchRef.current.startZoom * ratio * 100) / 100)
+        );
+        setRealScaleMode(false);
+        setZoom(nextZoom);
+      }
+
+      const el = canvasContainerRef.current;
+      if (el) {
+        el.scrollLeft -= midX - pinchRef.current.lastMidX;
+        el.scrollTop -= midY - pinchRef.current.lastMidY;
+      }
+      pinchRef.current.lastMidX = midX;
+      pinchRef.current.lastMidY = midY;
+      return;
+    }
+
+    // Precision Cursor single-finger trackpad slide
+    if (
+      workspaceMode === 'edit' &&
+      cursorMode &&
+      cursorTrackpadRef.current?.pointerId === e.pointerId
+    ) {
+      const tp = cursorTrackpadRef.current;
+      const stepPx = Math.max(14, Math.min(28, cellSize));
+      tp.carryX += e.clientX - tp.lastX;
+      tp.carryY += e.clientY - tp.lastY;
+      tp.lastX = e.clientX;
+      tp.lastY = e.clientY;
+
+      const dxCells = Math.trunc(tp.carryX / stepPx);
+      const dyCells = Math.trunc(tp.carryY / stepPx);
+      if (dxCells !== 0 || dyCells !== 0) {
+        tp.carryX -= dxCells * stepPx;
+        tp.carryY -= dyCells * stepPx;
+        const nextX = Math.max(0, Math.min(width - 1, cursorPosRef.current.x + dxCells));
+        const nextY = Math.max(0, Math.min(height - 1, cursorPosRef.current.y + dyCells));
+        if (nextX !== cursorPosRef.current.x || nextY !== cursorPosRef.current.y) {
+          cursorPosRef.current = { x: nextX, y: nextY };
+          setCursorPos({ x: nextX, y: nextY });
+          if (cursorContinuousRef.current) {
+            applyCursorAction(cursorContinuousRef.current, false);
+          }
+        }
+      }
+      return;
+    }
+
     if (isPanActive && panStartRef.current) {
       const el = canvasContainerRef.current;
       if (el) {
@@ -1416,11 +1800,44 @@ export default function BeadStudio({
     }
   };
 
-  const handlePointerUp = () => {
-    isPaintingRef.current = false;
-    strokeSavedRef.current = false;
-    playDragTargetRef.current = null;
-    panStartRef.current = null;
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e) {
+      activePointersRef.current.delete(e.pointerId);
+      if (cursorTrackpadRef.current?.pointerId === e.pointerId) {
+        cursorTrackpadRef.current = null;
+      }
+    } else {
+      activePointersRef.current.clear();
+      cursorTrackpadRef.current = null;
+    }
+
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+
+    // Complete 2-finger tap Undo / 3-finger tap Redo when all fingers lift
+    if (activePointersRef.current.size === 0 && multiTapRef.current) {
+      const mt = multiTapRef.current;
+      multiTapRef.current = null;
+      const elapsed = performance.now() - mt.startTime;
+      if (!mt.moved && elapsed <= 300 && workspaceMode === 'edit') {
+        if (mt.maxPointers === 2 && undoStack.length > 0) {
+          handleUndo();
+          emitStudioToast(isZh ? '双指轻点：已撤销' : '2-finger tap: Undo', 'info');
+        } else if (mt.maxPointers >= 3 && redoStack.length > 0) {
+          handleRedo();
+          emitStudioToast(isZh ? '三指轻点：已重做' : '3-finger tap: Redo', 'info');
+        }
+      }
+    }
+
+    if (activePointersRef.current.size === 0) {
+      isPaintingRef.current = false;
+      strokeSavedRef.current = false;
+      playDragTargetRef.current = null;
+      panStartRef.current = null;
+      pendingStrokeRef.current = null;
+    }
   };
 
   const handleExportProjectJson = () => {
@@ -1614,6 +2031,26 @@ export default function BeadStudio({
           onToggleRealScale={() => setRealScaleMode((v) => !v)}
           onChangePdfSize={(mm) => setPdfSize(mm)}
           onChangeScreenScaleFactor={handleScreenScaleChange}
+          showRunBadges={showRunBadges}
+          onToggleRunBadges={() => setShowRunBadges((v) => !v)}
+          playLocked={playLocked}
+          onTogglePlayLock={() => {
+            setPlayLocked((v) => {
+              const next = !v;
+              if (next) {
+                setMobileDrawerOpen(false);
+                emitStudioToast(
+                  isZh
+                    ? '已锁屏防误触（长按右下角解锁）'
+                    : 'Canvas locked for pegboard tracing (hold corner to unlock)',
+                  'info'
+                );
+              }
+              return next;
+            });
+          }}
+          lightboxDark={lightboxDark}
+          onToggleLightboxDark={() => setLightboxDark((v) => !v)}
         />
       );
     }
@@ -2715,6 +3152,49 @@ export default function BeadStudio({
                 <span className="hidden sm:inline">{isZh ? '常亮' : 'Awake'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setLightboxDark((v) => !v)}
+              aria-label={isZh ? '暗底透光' : 'Dark lightbox'}
+              title={isZh ? '切换暗底高对比透光（垫透明豆板推荐）' : 'Toggle dark high-contrast lightbox'}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold lg:hidden ${
+                lightboxDark
+                  ? 'border-indigo-600 bg-indigo-950 text-indigo-100'
+                  : 'border-emerald-200 bg-white text-emerald-900'
+              }`}
+            >
+              <Moon className="h-3 w-3" />
+              <span className="hidden sm:inline">{isZh ? '暗底' : 'Dark'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPlayLocked((v) => {
+                  const next = !v;
+                  if (next) {
+                    emitStudioToast(
+                      isZh
+                        ? '已开启防误触锁屏（长按右下角 1 秒解锁）'
+                        : 'Screen locked for pegboard tracing (hold bottom-right to unlock)',
+                      'info'
+                    );
+                  }
+                  return next;
+                });
+              }}
+              aria-label={isZh ? '防误触锁屏' : 'Lock screen'}
+              title={isZh ? '锁屏防误触（压透明豆板不跑偏）' : 'Lock screen gestures for clear pegboard'}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                playLocked
+                  ? 'border-amber-500 bg-amber-500 text-white'
+                  : 'border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-100/60'
+              }`}
+            >
+              <Lock className="h-3 w-3" />
+              <span>{playLocked ? (isZh ? '已锁' : 'Locked') : isZh ? '锁屏' : 'Lock'}</span>
+            </button>
           </div>
         </div>
       )}
@@ -2833,52 +3313,201 @@ export default function BeadStudio({
         )}
 
         {/* CENTER SACRED CANVAS STAGE */}
-        <div className="relative flex min-w-0 flex-1 flex-col bg-stone-100/70">
+        <div
+          className={`relative flex min-w-0 flex-1 flex-col transition-colors duration-200 ${
+            workspaceMode === 'play' && lightboxDark ? 'bg-zinc-950' : 'bg-stone-100/70'
+          }`}
+        >
           <div
             ref={canvasContainerRef}
-            className="bg-pegboard studio-scroll flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-2 pb-12 sm:p-5 sm:pb-16"
+            className={`studio-scroll flex min-h-0 w-full flex-1 items-center justify-center p-2 pb-14 sm:p-5 sm:pb-16 ${
+              workspaceMode === 'play' && lightboxDark ? 'bg-zinc-950' : 'bg-pegboard'
+            } ${workspaceMode === 'play' && playLocked ? 'overflow-hidden touch-none' : 'overflow-auto'}`}
           >
             <canvas
               ref={canvasRef}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
               onPointerLeave={() => {
-                isPaintingRef.current = false;
-                panStartRef.current = null;
-                setHoverInfo(null);
+                if (activePointersRef.current.size === 0) {
+                  isPaintingRef.current = false;
+                  panStartRef.current = null;
+                  setHoverInfo(null);
+                }
               }}
               className={`touch-none rounded-md shadow-sm ${
-                isPanActive
-                  ? 'cursor-grab active:cursor-grabbing'
-                  : workspaceMode === 'preview'
-                    ? 'cursor-default'
-                    : 'cursor-crosshair'
+                workspaceMode === 'play' && playLocked
+                  ? 'cursor-not-allowed'
+                  : workspaceMode === 'edit' && cursorMode
+                    ? 'cursor-move'
+                    : isPanActive
+                      ? 'cursor-grab active:cursor-grabbing'
+                      : workspaceMode === 'preview'
+                        ? 'cursor-default'
+                        : 'cursor-crosshair'
               }`}
             />
           </div>
 
-          {/* BOTTOM FLOATING VIEW CAPSULE (Figma / Excalidraw style — zero top clutter!) */}
-          <div className="pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 z-10 flex items-center justify-between gap-2">
-            {/* Bottom-left coordinate / bead count badge */}
-            <div className="pointer-events-auto hidden rounded-xl border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-zinc-600 shadow-xs backdrop-blur-md sm:block">
-              {hoverInfo ? (
-                <span>
-                  ({hoverInfo.x},{hoverInfo.y}){' '}
-                  {hoverInfo.bead ? (
-                    <strong className="text-zinc-900">
-                      {hoverInfo.bead.code} {hoverInfo.bead.name[locale]}
-                    </strong>
-                  ) : (
-                    <span>{isZh ? '空' : 'Empty'}</span>
-                  )}
+          {/* PLAY MODE ANTI-ACCIDENTAL LOCK OVERLAY PILL (Hold 1.15s to unlock — clear pegboard safe!) */}
+          {workspaceMode === 'play' && playLocked && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-center sm:justify-end">
+              <button
+                type="button"
+                onPointerDown={startUnlockHold}
+                onPointerUp={cancelUnlockHold}
+                onPointerLeave={cancelUnlockHold}
+                onPointerCancel={cancelUnlockHold}
+                className="pointer-events-auto relative inline-flex select-none items-center gap-2 overflow-hidden rounded-2xl border border-amber-400/70 bg-zinc-950/90 px-4 py-2 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-md"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-amber-500/40"
+                  style={{ width: `${Math.round(unlockHoldProgress * 100)}%` }}
+                />
+                <Lock className="relative z-10 h-3.5 w-3.5 text-amber-400" />
+                <span className="relative z-10">
+                  {isZh
+                    ? '画布已锁防误触 · 长按 1 秒解锁'
+                    : 'Locked for pegboard · Hold 1s to unlock'}
                 </span>
-              ) : (
-                <span>
-                  {width}×{height} · {totalBeads} {isZh ? '颗' : 'beads'}
-                </span>
-              )}
+              </button>
             </div>
+          )}
+
+          {/* DOTPICT-STYLE PRECISION CURSOR THUMB ACTION PAD (zero finger occlusion!) */}
+          {workspaceMode === 'edit' && cursorMode && (
+            <div className="studio-strip-enter pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 z-20 flex items-center justify-between gap-1.5">
+              <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-zinc-200 bg-white/95 p-1 shadow-md backdrop-blur-md">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    strokeSavedRef.current = false;
+                    cursorContinuousRef.current = 'dot';
+                    applyCursorAction('dot', true);
+                  }}
+                  onPointerUp={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  onPointerLeave={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  className="inline-flex select-none items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-extrabold text-white shadow-xs transition active:scale-95"
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border border-white/60"
+                    style={{ backgroundColor: activeColor.hex }}
+                  />
+                  <span>{isZh ? '落豆' : 'Dot!'}</span>
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    strokeSavedRef.current = false;
+                    cursorContinuousRef.current = 'erase';
+                    applyCursorAction('erase', true);
+                  }}
+                  onPointerUp={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  onPointerLeave={() => {
+                    cursorContinuousRef.current = null;
+                    strokeSavedRef.current = false;
+                  }}
+                  className="inline-flex select-none items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2 text-xs font-bold text-zinc-800 transition hover:bg-zinc-100 active:scale-95"
+                >
+                  <Eraser className="h-3.5 w-3.5" />
+                  <span>{isZh ? '擦除' : 'Erase'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCursorAction('pick', true)}
+                  aria-label={isZh ? '吸取准星颜色' : 'Pick color under cursor'}
+                  className="inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 p-2 text-zinc-700 transition hover:bg-zinc-100 active:scale-95"
+                >
+                  <Pipette className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCursorMode(false)}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white/95 px-2.5 py-2 text-[11px] font-bold text-rose-600 shadow-sm backdrop-blur-md transition hover:bg-rose-50 active:scale-95"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>{isZh ? '退出准星' : 'Exit'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* BOTTOM FLOATING VIEW CAPSULE (hidden while locked or in Precision Cursor thumb pad) */}
+          {!(workspaceMode === 'play' && playLocked) && !(workspaceMode === 'edit' && cursorMode) && (
+            <div className="pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 z-10 flex items-center justify-between gap-2">
+              {/* Bottom-left: Precision Cursor toggle (Edit Mode) + Coordinate badge (sm+) */}
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                {workspaceMode === 'edit' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCursorPos({
+                        x: Math.floor(width / 2),
+                        y: Math.floor(height / 2),
+                      });
+                      setCursorMode(true);
+                      emitStudioToast(
+                        isZh
+                          ? '已开启防遮挡准星：画布任意处滑移定位，点「落豆」精准点绘'
+                          : 'Precision Cursor ON: drag anywhere on canvas to aim, tap Dot! to place',
+                        'info'
+                      );
+                    }}
+                    aria-label={isZh ? '防遮挡准星模式' : 'Precision Cursor Mode'}
+                    title={
+                      isZh
+                        ? '防手指遮挡精准准星（Dotpict 式滑移定位 + 落豆键）'
+                        : 'Zero-occlusion precision cursor (drag to aim, tap Dot! to place)'
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 shadow-sm backdrop-blur-md transition hover:bg-rose-50 active:scale-95"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                    <span>{isZh ? '准星' : 'Cursor'}</span>
+                  </button>
+                )}
+
+                <div className="hidden rounded-xl border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-zinc-600 shadow-xs backdrop-blur-md sm:block">
+                  {hoverInfo ? (
+                    <span>
+                      ({hoverInfo.x},{hoverInfo.y}){' '}
+                      {hoverInfo.bead ? (
+                        <strong className="text-zinc-900">
+                          {hoverInfo.bead.code} {hoverInfo.bead.name[locale]}
+                        </strong>
+                      ) : (
+                        <span>{isZh ? '空' : 'Empty'}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span>
+                      {width}×{height} · {totalBeads} {isZh ? '颗' : 'beads'}
+                    </span>
+                  )}
+                </div>
+              </div>
 
             {/* Bottom-right floating Zoom / Codes / Board Split / 1:1 pill */}
             <div className="pointer-events-auto ml-auto flex items-center gap-1 rounded-xl border border-zinc-200/90 bg-white/95 p-1 text-[11px] shadow-sm backdrop-blur-md">
@@ -2975,6 +3604,7 @@ export default function BeadStudio({
               </button>
             </div>
           </div>
+          )}
         </div>
 
         {/* DESKTOP RIGHT SIDEBAR (lg+, collapsible; switches automatically to PlayModePanel!) */}
@@ -2988,7 +3618,41 @@ export default function BeadStudio({
       {/* ==================== MOBILE BOTTOM THUMB DOCK (<768px) ==================== */}
       <div className="relative z-20 border-t border-zinc-200 bg-white px-2 py-1.5 md:hidden">
         {workspaceMode === 'edit' && (
-          <div className="flex items-center justify-between gap-1">
+          <div className="space-y-1.5">
+            {/* One-Handed Quick Used-Color Strip (swap active brush without opening drawer!) */}
+            {bom.length > 0 && (
+              <div
+                className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5"
+                aria-label={isZh ? '本图在用色快捷条' : 'Quick used colors strip'}
+              >
+                {bom.map((item) => {
+                  const selected = item.color.code === activeColor.code;
+                  return (
+                    <button
+                      key={item.color.code}
+                      type="button"
+                      onClick={() => {
+                        setActiveColorCode(item.color.code);
+                        if (tool === 'eraser' || tool === 'pan') setTool('pencil');
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-0.5 font-mono text-[10px] font-bold transition active:scale-95 ${
+                        selected
+                          ? 'border-zinc-900 bg-zinc-900 text-white shadow-2xs'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/20"
+                        style={{ backgroundColor: item.color.hex }}
+                      />
+                      <span>{item.color.code}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-1">
             {/* Active Color Picker Trigger → opens Palette/BOM Bottom Sheet */}
             <button
               type="button"
@@ -3135,6 +3799,7 @@ export default function BeadStudio({
                   </>
                 )}
               </div>
+            </div>
             </div>
           </div>
         )}

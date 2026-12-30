@@ -4,6 +4,9 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Hash,
+  Lock,
+  Moon,
   RotateCcw,
   Ruler,
   Sun,
@@ -32,6 +35,12 @@ export interface PlayModePanelProps {
   onToggleRealScale: () => void;
   onChangePdfSize: (mm: 2.6 | 5) => void;
   onChangeScreenScaleFactor: (factor: number) => void;
+  showRunBadges: boolean;
+  onToggleRunBadges: () => void;
+  playLocked: boolean;
+  onTogglePlayLock: () => void;
+  lightboxDark: boolean;
+  onToggleLightboxDark: () => void;
 }
 
 export default function PlayModePanel({
@@ -55,6 +64,12 @@ export default function PlayModePanel({
   onToggleRealScale,
   onChangePdfSize,
   onChangeScreenScaleFactor,
+  showRunBadges,
+  onToggleRunBadges,
+  playLocked,
+  onTogglePlayLock,
+  lightboxDark,
+  onToggleLightboxDark,
 }: PlayModePanelProps) {
   const isZh = locale === 'zh';
   const [showCalibrator, setShowCalibrator] = useState(false);
@@ -200,13 +215,49 @@ export default function PlayModePanel({
         )}
       </div>
 
-      {/* Awake + 1:1 Transparent Pegboard Light-Table Controls */}
-      <div className="flex flex-wrap gap-1.5">
+      {/* Awake + Run-Length + Lock + 1:1 Transparent Pegboard Light-Table Controls */}
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleRunBadges}
+          title={
+            isZh
+              ? '单色高亮时，连续 ≥4 颗自动标注颗数'
+              : 'Show bead count badges on contiguous runs of 4+ when spotlighting a color'
+          }
+          className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+            showRunBadges
+              ? 'border-zinc-900 bg-zinc-900 text-white'
+              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+          }`}
+        >
+          <Hash className="h-3.5 w-3.5" />
+          {isZh ? '连号数格' : 'Run Count'}
+        </button>
+
+        <button
+          type="button"
+          onClick={onTogglePlayLock}
+          title={
+            isZh
+              ? '锁定画布手势，防止压透明豆板或手掌误触'
+              : 'Lock canvas gestures so resting a clear pegboard never shifts the grid'
+          }
+          className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+            playLocked
+              ? 'border-amber-500 bg-amber-500 text-white'
+              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+          }`}
+        >
+          <Lock className="h-3.5 w-3.5" />
+          {playLocked ? (isZh ? '已防误触锁' : 'Locked') : isZh ? '防误触锁屏' : 'Lock Screen'}
+        </button>
+
         {wakeLockSupported && (
           <button
             type="button"
             onClick={onToggleWakeLock}
-            className={`inline-flex flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
               wakeLockActive
                 ? 'border-amber-400 bg-amber-50 text-amber-900'
                 : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
@@ -229,7 +280,7 @@ export default function PlayModePanel({
             if (!realScaleMode) onToggleRealScale();
             setShowCalibrator((v) => !v);
           }}
-          className={`inline-flex flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+          className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
             realScaleMode
               ? 'border-teal-600 bg-teal-600 text-white'
               : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
@@ -237,6 +288,30 @@ export default function PlayModePanel({
         >
           <Ruler className="h-3.5 w-3.5" />
           {isZh ? '1:1 透光校准' : '1:1 Lightbox'}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleLightboxDark}
+          title={
+            isZh
+              ? '暗黑背景高对比透光，垫透明豆板看色更清晰'
+              : 'High-contrast dark lightbox backdrop for tracing through clear pegboards'
+          }
+          className={`col-span-2 inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+            lightboxDark
+              ? 'border-indigo-600 bg-indigo-950 text-indigo-100'
+              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+          }`}
+        >
+          <Moon className="h-3.5 w-3.5" />
+          {lightboxDark
+            ? isZh
+              ? '暗底透光模式已开启'
+              : 'Dark Lightbox ON'
+            : isZh
+              ? '暗底高对比透光（垫板推荐）'
+              : 'Dark Lightbox Mode (Pegboard)'}
         </button>
       </div>
 
