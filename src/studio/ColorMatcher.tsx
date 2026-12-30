@@ -120,36 +120,38 @@ export default function ColorMatcher({
           />
         </div>
 
-        <div className="studio-scroll grid max-h-[460px] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:max-h-[500px] sm:grid-cols-4 md:grid-cols-5">
-          {filteredColors.map((c) => {
-            const active = c.code === selectedColor.code;
-            const textHex = getContrastText(c.hex);
-            return (
-              <button
-                key={c.code}
-                type="button"
-                onClick={() => setSelectedCode(c.code)}
-                className={`group flex flex-col overflow-hidden rounded-xl border text-left transition ${
-                  active
-                    ? 'border-zinc-900 ring-2 ring-zinc-900'
-                    : 'border-zinc-200 hover:border-zinc-400'
-                }`}
-              >
-                <div
-                  className="flex h-12 w-full items-end justify-between p-2"
-                  style={{ backgroundColor: c.hex, color: textHex }}
+        <div className="studio-scroll max-h-[340px] overflow-y-auto pr-1 sm:max-h-[480px]">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+            {filteredColors.map((c) => {
+              const active = c.code === selectedColor.code;
+              const textHex = getContrastText(c.hex);
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => setSelectedCode(c.code)}
+                  className={`group flex flex-col overflow-hidden rounded-xl border text-left transition ${
+                    active
+                      ? 'border-zinc-900 ring-2 ring-zinc-900'
+                      : 'border-zinc-200 hover:border-zinc-400'
+                  }`}
                 >
-                  <span className="font-mono text-xs font-extrabold">{c.code}</span>
-                </div>
-                <div className="bg-white px-2 py-1.5">
-                  <div className="truncate text-[11px] font-semibold text-zinc-800">
-                    {c.name[locale]}
+                  <div
+                    className="flex h-11 w-full shrink-0 items-end justify-between p-1.5 sm:h-12 sm:p-2"
+                    style={{ backgroundColor: c.hex, color: textHex }}
+                  >
+                    <span className="font-mono text-xs font-extrabold">{c.code}</span>
                   </div>
-                  <div className="font-mono text-[10px] text-zinc-400">{c.hex}</div>
-                </div>
-              </button>
-            );
-          })}
+                  <div className="w-full shrink-0 bg-white px-1.5 py-1.5 sm:px-2">
+                    <div className="truncate text-[11px] font-semibold text-zinc-800">
+                      {c.name[locale]}
+                    </div>
+                    <div className="font-mono text-[10px] text-zinc-400">{c.hex}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
