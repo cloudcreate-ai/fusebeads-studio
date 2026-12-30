@@ -42,7 +42,7 @@ export default function ExportToast() {
       role="status"
       aria-live="polite"
       data-state={presence.state}
-      className={`studio-toast fixed right-4 bottom-4 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg sm:right-5 sm:bottom-5 ${toneStyle}`}
+      className={`studio-toast fixed inset-x-4 top-14 z-50 mx-auto flex max-w-md items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg sm:inset-x-auto sm:top-auto sm:right-5 sm:bottom-5 sm:mx-0 sm:px-4 sm:py-3 ${toneStyle}`}
     >
       {displayToast.tone === 'error' ? (
         <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />

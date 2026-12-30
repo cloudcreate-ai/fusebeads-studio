@@ -2041,8 +2041,8 @@ export default function BeadStudio({
                 setMobileDrawerOpen(false);
                 emitStudioToast(
                   isZh
-                    ? '已锁屏防误触（长按右下角解锁）'
-                    : 'Canvas locked for pegboard tracing (hold corner to unlock)',
+                    ? '已开启防误触锁屏（长按底部解锁条 1 秒解锁）'
+                    : 'Canvas locked for pegboard tracing (hold bottom bar 1s to unlock)',
                   'info'
                 );
               }
@@ -3176,8 +3176,8 @@ export default function BeadStudio({
                   if (next) {
                     emitStudioToast(
                       isZh
-                        ? '已开启防误触锁屏（长按右下角 1 秒解锁）'
-                        : 'Screen locked for pegboard tracing (hold bottom-right to unlock)',
+                        ? '已开启防误触锁屏（长按底部解锁条 1 秒解锁）'
+                        : 'Screen locked for pegboard tracing (hold bottom bar 1s to unlock)',
                       'info'
                     );
                   }
@@ -3622,7 +3622,7 @@ export default function BeadStudio({
             {/* One-Handed Quick Used-Color Strip (swap active brush without opening drawer!) */}
             {bom.length > 0 && (
               <div
-                className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5"
+                className="studio-no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5"
                 aria-label={isZh ? '本图在用色快捷条' : 'Quick used colors strip'}
               >
                 {bom.map((item) => {
@@ -3829,36 +3829,42 @@ export default function BeadStudio({
 
         {workspaceMode === 'play' && (
           <div className="flex items-center gap-1.5">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
-              {playStats.byColor.map((item) => {
-                const isSpot = spotlightCode === item.color.code;
-                const isComplete = item.done >= item.total && item.total > 0;
-                return (
-                  <button
-                    key={item.color.code}
-                    type="button"
-                    onClick={() =>
-                      setSpotlightCode(isSpot ? null : item.color.code)
-                    }
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                      isSpot
-                        ? 'border-zinc-900 bg-zinc-900 text-white'
-                        : isComplete
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-75'
-                          : 'border-zinc-200 bg-zinc-50 text-zinc-900'
-                    }`}
-                  >
-                    <span
-                      className="h-3.5 w-3.5 rounded-full border border-black/20"
-                      style={{ backgroundColor: item.color.hex }}
-                    />
-                    <span className="font-mono">{item.color.code}</span>
-                    <span className="font-mono text-[10px] opacity-80">
-                      {item.done}/{item.total}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="relative min-w-0 flex-1">
+              <div className="studio-no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5 pr-4">
+                {playStats.byColor.map((item) => {
+                  const isSpot = spotlightCode === item.color.code;
+                  const isComplete = item.done >= item.total && item.total > 0;
+                  return (
+                    <button
+                      key={item.color.code}
+                      type="button"
+                      onClick={() =>
+                        setSpotlightCode(isSpot ? null : item.color.code)
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                        isSpot
+                          ? 'border-zinc-900 bg-zinc-900 text-white'
+                          : isComplete
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-75'
+                            : 'border-zinc-200 bg-zinc-50 text-zinc-900'
+                      }`}
+                    >
+                      <span
+                        className="h-3.5 w-3.5 rounded-full border border-black/20"
+                        style={{ backgroundColor: item.color.hex }}
+                      />
+                      <span className="font-mono">{item.color.code}</span>
+                      <span className="font-mono text-[10px] opacity-80">
+                        {item.done}/{item.total}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-white to-transparent"
+              />
             </div>
             <button
               type="button"

@@ -245,6 +245,15 @@
   }
 }
 
+/* Hide scrollbar track on horizontal chip strips while preserving touch scrolling */
+.studio-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.studio-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Reduced motion: disable spatial transforms while keeping gentle quick fades */
 @media (prefers-reduced-motion: reduce) {
   .studio-backdrop,
