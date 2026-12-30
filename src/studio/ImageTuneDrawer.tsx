@@ -140,19 +140,46 @@ export default function ImageTuneDrawer({
         {/* Max Colors + Denoise/Dither */}
         <div className="flex flex-col justify-between gap-2 rounded-xl bg-zinc-50 p-2.5">
           <div>
-            <div className="flex justify-between text-[11px] font-semibold text-zinc-700">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-700">
               <span>{isZh ? '最大色数限制' : 'Max Colors'}</span>
-              <span className="font-mono font-bold">
-                {maxColors === 0 ? (isZh ? '不限' : 'All') : maxColors}
-              </span>
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onMaxColors(maxColors <= 2 ? 0 : maxColors - 1)
+                  }
+                  disabled={maxColors === 0}
+                  aria-label={isZh ? '减少最大色数' : 'Decrease max colors'}
+                  className="flex h-4 w-4 items-center justify-center rounded border border-zinc-200 bg-white font-mono text-[11px] leading-none text-zinc-700 hover:bg-zinc-100 disabled:opacity-35"
+                >
+                  -
+                </button>
+                <span className="min-w-[26px] text-center font-mono font-bold">
+                  {maxColors === 0 ? (isZh ? '不限' : 'All') : maxColors}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onMaxColors(maxColors === 0 ? 2 : Math.min(32, maxColors + 1))
+                  }
+                  disabled={maxColors >= 32}
+                  aria-label={isZh ? '增加最大色数' : 'Increase max colors'}
+                  className="flex h-4 w-4 items-center justify-center rounded border border-zinc-200 bg-white font-mono text-[11px] leading-none text-zinc-700 hover:bg-zinc-100 disabled:opacity-35"
+                >
+                  +
+                </button>
+              </div>
             </div>
             <input
               type="range"
               min={0}
               max={32}
-              step={2}
+              step={1}
               value={maxColors}
-              onChange={(e) => onMaxColors(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                onMaxColors(v === 1 ? 2 : v);
+              }}
               className="mt-1 w-full accent-rose-500"
             />
           </div>
