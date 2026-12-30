@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
   Eraser,
   Eye,
@@ -2958,20 +2959,30 @@ export default function BeadStudio({
       <div className="relative z-20 border-t border-zinc-200 bg-white px-2 py-1.5 md:hidden">
         {workspaceMode === 'edit' && (
           <div className="flex items-center justify-between gap-1">
-            {/* Active Color Ball → opens Palette/BOM Bottom Sheet */}
+            {/* Active Color Picker Trigger → opens Palette/BOM Bottom Sheet */}
             <button
               type="button"
               onClick={() => {
                 setRightTab('palette');
                 setMobileDrawerOpen(true);
               }}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-900"
+              aria-label={isZh ? '换色与物料清单' : 'Switch bead color & bead list'}
+              title={isZh ? '点击展开色板与物料清单' : 'Tap to open palette & bead list'}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-2 py-1 text-xs font-bold text-zinc-900 shadow-xs transition hover:border-zinc-400 hover:bg-zinc-50 active:scale-95"
             >
               <span
-                className="h-4 w-4 rounded-full border border-black/20"
+                className="h-4 w-4 shrink-0 rounded-full border border-black/20 shadow-2xs"
                 style={{ backgroundColor: activeColor.hex }}
               />
-              <span className="font-mono text-[11px]">{activeColor.code}</span>
+              <span className="flex flex-col items-start leading-none">
+                <span className="font-mono text-[11px] font-extrabold text-zinc-900">
+                  {activeColor.code}
+                </span>
+                <span className="mt-0.5 text-[9px] font-semibold text-zinc-500">
+                  {isZh ? '换色' : 'Color'}
+                </span>
+              </span>
+              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
             </button>
 
             <div className="flex items-center gap-0.5">
@@ -2989,7 +3000,7 @@ export default function BeadStudio({
                   type="button"
                   onClick={() => setTool(tb.id)}
                   aria-label={tb.label}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl transition sm:h-9 sm:w-9 ${
                     tool === tb.id
                       ? 'bg-zinc-900 text-white'
                       : 'text-zinc-600 hover:bg-zinc-100'
@@ -3004,7 +3015,7 @@ export default function BeadStudio({
                 disabled={undoStack.length === 0}
                 onClick={handleUndo}
                 aria-label={isZh ? '撤销' : 'Undo'}
-                className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 disabled:opacity-30"
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-zinc-600 disabled:opacity-30 sm:h-9 sm:w-9"
               >
                 <Undo2 className="h-4 w-4" />
               </button>
@@ -3014,7 +3025,7 @@ export default function BeadStudio({
                   type="button"
                   onClick={() => setShowMoreToolsMenu((v) => !v)}
                   aria-label={isZh ? '更多工具' : 'More tools'}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-100"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-100 sm:h-9 sm:w-9"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
@@ -3154,9 +3165,10 @@ export default function BeadStudio({
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="shrink-0 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-2xs"
             >
-              {isZh ? '清单' : 'List'}
+              <span>{isZh ? '清单' : 'List'}</span>
+              <ChevronUp className="h-3.5 w-3.5 opacity-90" />
             </button>
           </div>
         )}
