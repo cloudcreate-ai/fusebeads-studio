@@ -21,6 +21,7 @@ import {
   ImagePlus,
   Layers,
   Link2,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
@@ -267,6 +268,7 @@ export default function BeadStudio({
   // Export & DnD state
   const [pdfSize, setPdfSize] = useState<2.6 | 5>(5);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
   const [mobileSavePreviewUrl, setMobileSavePreviewUrl] = useState<string | null>(null);
   const lastMobileSaveUrlRef = useRef<string | null>(null);
   if (mobileSavePreviewUrl) lastMobileSaveUrlRef.current = mobileSavePreviewUrl;
@@ -1954,31 +1956,45 @@ export default function BeadStudio({
   };
 
   const handleShareOrSaveMobilePng = async () => {
-    const res = await shareOrSavePatternPng({
-      title,
-      width,
-      height,
-      brand,
-      mixBrands,
-      cells,
-      renderMode,
-      showCodes,
-      boardSplit,
-      locale,
-    });
-    if (res !== 'failed') {
-      onTrackEvent?.('export_pattern', {
-        source: 'studio_mobile_card',
-        format: 'png',
+    if (savingPng) return;
+    setSavingPng(true);
+    try {
+      // Yield a paint frame so the "Saving..." spinner appears immediately before canvas export
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => window.setTimeout(resolve, 0))
+      );
+      const res = await shareOrSavePatternPng({
+        title,
+        width,
+        height,
         brand,
-        render_mode: renderMode,
+        mixBrands,
+        cells,
+        renderMode,
+        showCodes,
+        boardSplit,
+        locale,
       });
+      if (res !== 'failed') {
+        onTrackEvent?.('export_pattern', {
+          source: 'studio_mobile_card',
+          format: 'png',
+          brand,
+          render_mode: renderMode,
+        });
+      }
+    } finally {
+      setSavingPng(false);
     }
   };
 
   const handleExportPdf = async () => {
+    if (exportingPdf) return;
     setExportingPdf(true);
     try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => window.setTimeout(resolve, 0))
+      );
       await exportTrueScalePdf({
         title,
         width,
@@ -2918,7 +2934,7 @@ export default function BeadStudio({
       {/* ==================== CONTEXTUAL BARS (only visible when relevant!) ==================== */}
       {/* 1. Image Conversion Fine-Tune Drawer (only while converting a freshly uploaded image) */}
       {sourceImage && workspaceMode !== 'play' && (
-        <div className="studio-strip-enter border-b border-zinc-200/80 bg-rose-50/40 px-3 py-2.5">
+        <div className="studio-strip-enter border-b border-zinc-200/80 bg-rose-50/40 px-2 py-1.5 sm:px-3 sm:py-2.5">
           <ImageTuneDrawer
             locale={locale}
             brightness={brightness}
@@ -2961,9 +2977,9 @@ export default function BeadStudio({
         </div>
       )}
 
-      {/* 2. Preview Mode Ironing Switcher Strip */}
+      {/* 2. Preview Mode Ironing Switcher Strip (md+ only; mobile uses bottom dock) */}
       {workspaceMode === 'preview' && (
-        <div className="studio-strip-enter flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs">
+        <div className="studio-strip-enter hidden flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs md:flex">
           <div className="inline-flex flex-wrap items-center rounded-xl border border-zinc-200 bg-white p-0.5">
             {modeButtons.map((mb) => (
               <button
@@ -4085,80 +4101,58 @@ export default function BeadStudio({
             <div className="space-y-2.5 border-t border-zinc-100 bg-white px-4 py-3">
               <button
                 type="button"
+                disabled={savingPng}
                 onClick={() => void handleShareOrSaveMobilePng()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 active:scale-[0.99] disabled:opacity-65"
               >
-                <Download className="h-4 w-4" />
-                {isZh ? '保存高清图片 (PNG)' : 'Save HD Image (PNG)'}
+                {savingPng ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                {savingPng
+                  ? isZh
+                    ? '正在保存高清图片...'
+                    : 'Saving HD Image...'
+                  : isZh
+                    ? '保存高清图片 (PNG)'
+                    : 'Save HD Image (PNG)'}
               </button>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={exportingPdf}
-                    onClick={() => void handleExportPdf()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-                  >
-                    <FileDown className="h-3.5 w-3.5 text-rose-600" />
-                    {exportingPdf
-                      ? isZh
-                        ? '生成中...'
-                        : 'PDF...'
-                      : `1:1 PDF (${pdfSize}mm)`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPdfSize((s) => (s === 5 ? 2.6 : 5))}
-                    title={isZh ? '切换 2.6mm / 5mm 豆粒打印比例' : 'Toggle 2.6mm / 5mm PDF scale'}
-                    className="rounded-lg border border-zinc-200 px-2 py-1.5 font-mono text-[10px] font-bold text-zinc-500 hover:bg-zinc-100"
-                  >
-                    {isZh
-                      ? pdfSize === 5
-                        ? '切 2.6mm'
-                        : '切 5mm'
-                      : pdfSize === 5
-                        ? '2.6mm'
-                        : '5mm'}
-                  </button>
-                </div>
-
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      exportPatternSvg({
-                        title,
-                        width,
-                        height,
-                        brand,
-                        cells,
-                        renderMode,
-                        showCodes,
-                        boardSplit,
-                        locale,
-                      });
-                      onTrackEvent?.('export_pattern', {
-                        source: 'studio_mobile_modal',
-                        format: 'svg',
-                        brand,
-                        render_mode: renderMode,
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100"
-                  >
-                    <FileCode2 className="h-3.5 w-3.5 text-teal-600" />
-                    SVG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportProjectJson}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100"
-                  >
-                    <FileJson className="h-3.5 w-3.5 text-zinc-500" />
-                    {isZh ? '工程' : 'JSON'}
-                  </button>
-                </div>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={() => void handleExportPdf()}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-bold text-zinc-800 hover:bg-zinc-100 active:scale-[0.99] disabled:opacity-50"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-rose-600" />
+                  ) : (
+                    <FileDown className="h-4 w-4 text-rose-600" />
+                  )}
+                  {exportingPdf
+                    ? isZh
+                      ? '正在生成 PDF...'
+                      : 'Saving PDF...'
+                    : isZh
+                      ? `保存 1:1 打印 PDF (${pdfSize}mm)`
+                      : `Save 1:1 Print PDF (${pdfSize}mm)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPdfSize((s) => (s === 5 ? 2.6 : 5))}
+                  title={isZh ? '切换 2.6mm / 5mm 豆粒打印比例' : 'Toggle 2.6mm / 5mm PDF scale'}
+                  className="shrink-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-[11px] font-bold text-zinc-600 hover:bg-zinc-100"
+                >
+                  {isZh
+                    ? pdfSize === 5
+                      ? '切 2.6mm'
+                      : '切 5mm'
+                    : pdfSize === 5
+                      ? '2.6mm'
+                      : '5mm'}
+                </button>
               </div>
             </div>
           </div>
