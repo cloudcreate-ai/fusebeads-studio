@@ -988,10 +988,10 @@ export default function BeadStudio({
     else if (maxDim <= 54) ideal = 18;
 
     if (containerSize.w > 0) {
-      const availW = Math.max(180, containerSize.w - 32 - 26);
+      const availW = Math.max(180, containerSize.w - 18 - 26);
       const availH =
         containerSize.h > 140
-          ? Math.max(180, containerSize.h - 68 - 26)
+          ? Math.max(180, containerSize.h - 56 - 26)
           : availW;
       const fitW = Math.floor(availW / Math.max(1, viewW));
       const fitH = Math.floor(availH / Math.max(1, viewH));
@@ -1842,10 +1842,10 @@ export default function BeadStudio({
         const file = e.dataTransfer.files?.[0];
         if (file && file.type.startsWith('image/')) loadImageFile(file);
       }}
-      className={`relative flex flex-col overflow-hidden border border-zinc-200/90 bg-white shadow-sm ${
+      className={`flex flex-col overflow-hidden bg-white ${
         fullscreen
-          ? 'fixed inset-0 z-50 h-[100dvh] rounded-none border-0 pb-[env(safe-area-inset-bottom)]'
-          : 'rounded-xl sm:rounded-2xl'
+          ? 'fixed inset-0 z-50 h-[100dvh] rounded-none border-0 shadow-none pb-[env(safe-area-inset-bottom)]'
+          : 'relative rounded-xl border border-zinc-200/90 shadow-sm sm:rounded-2xl'
       }`}
     >
       {/* Hidden shared file inputs */}
@@ -1925,7 +1925,7 @@ export default function BeadStudio({
                 setShowExportMenu(false);
                 setShowMoreToolsMenu(false);
               }}
-              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-2 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-zinc-800 sm:px-2.5"
+              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-2 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-zinc-800 sm:px-2.5 sm:text-xs"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isZh ? '导入' : 'Import'}</span>
@@ -2081,7 +2081,7 @@ export default function BeadStudio({
                 ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
                 : 'Reconstruct an exact pattern from a finished fuse-bead photo'
             }
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:px-2.5"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-1.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:px-2.5"
           >
             <Camera className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
@@ -2094,7 +2094,7 @@ export default function BeadStudio({
             type="button"
             onClick={() => setShowSettingsModal(true)}
             title={isZh ? '修改画布尺寸、拼豆品牌与我的豆库' : 'Configure canvas size, brand & bead stash'}
-            className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] font-bold text-zinc-800 transition hover:border-zinc-400 hover:bg-white sm:px-2.5 sm:text-xs"
+            className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-1.5 py-1.5 text-[11px] font-bold text-zinc-800 transition hover:border-zinc-400 hover:bg-white sm:px-2.5 sm:text-xs"
           >
             <SlidersHorizontal className="hidden h-3 w-3 text-zinc-500 sm:inline" />
             <span className="font-mono">
@@ -2105,7 +2105,7 @@ export default function BeadStudio({
               {brandShortLabel(brand)}
               {mixBrands.length > 0 ? `+${mixBrands.length}` : ''}
             </span>
-            <ChevronDown className="h-3 w-3 shrink-0 text-zinc-400" />
+            <ChevronDown className="hidden h-3 w-3 shrink-0 text-zinc-400 sm:inline" />
           </button>
         </div>
 
@@ -2161,13 +2161,13 @@ export default function BeadStudio({
         </div>
 
         {/* Right: Quick Mobile Save + Export Dropdown + Fullscreen Focus + Panel Toggle */}
-        <div className="order-2 flex items-center gap-1.5 md:order-3">
+        <div className="order-2 flex shrink-0 items-center gap-1 sm:gap-1.5 md:order-3">
           {/* 1-Click Mobile Blueprint Card Save (visible on small phones so saving never hides in a menu) */}
           <button
             type="button"
             onClick={handleOpenMobileSaveCard}
             title={isZh ? '一键生成手机相册高清图纸图' : 'Save HD blueprint image to phone'}
-            className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-rose-700 sm:hidden"
+            className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-rose-700 sm:hidden"
           >
             <Share2 className="h-3.5 w-3.5" />
             <span>{isZh ? '存图' : 'Save'}</span>
@@ -2184,11 +2184,12 @@ export default function BeadStudio({
                 setShowMoreToolsMenu(false);
                 if (next) onTrackEvent?.('open_export_menu', { brand, beads: totalBeads });
               }}
-              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100"
+              aria-label={isZh ? '导出' : 'Export'}
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-1.5 py-1.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100 sm:px-2.5"
             >
               <Download className="h-3.5 w-3.5 text-rose-600" />
               <span className="hidden sm:inline">{isZh ? '导出' : 'Export'}</span>
-              <ChevronDown className="h-3 w-3 text-zinc-400" />
+              <ChevronDown className="hidden h-3 w-3 text-zinc-400 sm:inline" />
             </button>
 
             {showExportMenu && (
@@ -2696,8 +2697,10 @@ export default function BeadStudio({
 
       {/* ==================== MAIN CANVAS WORKSPACE (75%–85% CANVAS!) ==================== */}
       <div
-        className={`relative flex min-h-0 flex-1 ${
-          fullscreen ? 'h-0' : 'h-[56dvh] min-h-[340px] sm:h-[540px] lg:h-[640px]'
+        className={`relative flex min-h-0 ${
+          fullscreen
+            ? 'h-0 flex-1'
+            : 'h-[58dvh] min-h-[400px] sm:h-[540px] lg:h-[640px]'
         }`}
       >
         {/* LEFT 52px VERTICAL TOOL RAIL (md+ only, auto-hidden in Play Mode!) */}
@@ -2809,7 +2812,7 @@ export default function BeadStudio({
         <div className="relative flex min-w-0 flex-1 flex-col bg-stone-100/70">
           <div
             ref={canvasContainerRef}
-            className="bg-pegboard studio-scroll flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-3 pb-14 sm:p-5 sm:pb-16"
+            className="bg-pegboard studio-scroll flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-2 pb-12 sm:p-5 sm:pb-16"
           >
             <canvas
               ref={canvasRef}

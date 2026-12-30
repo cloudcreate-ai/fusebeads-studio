@@ -46,9 +46,9 @@ export function drawBeadCell(
       ctx.strokeStyle = isHighlighted ? '#0284C7' : 'rgba(100, 116, 139, 0.35)';
       ctx.lineWidth = isHighlighted ? 1.5 : 0.75;
       ctx.strokeRect(px, py, cellSize, cellSize);
-      if (showCodes && cellSize >= 20) {
+      if (showCodes && cellSize >= 15) {
         ctx.fillStyle = '#475569';
-        ctx.font = `700 ${Math.max(7.5, Math.floor(cellSize * 0.32))}px "JetBrains Mono", ui-monospace, Menlo, monospace`;
+        ctx.font = `700 ${Math.max(6.5, Math.floor(cellSize * 0.32))}px "JetBrains Mono", ui-monospace, Menlo, monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(bead.code, cx, cy + 0.5);
@@ -257,12 +257,12 @@ export function drawBeadCell(
   ctx.lineWidth = isHighlighted ? 1.5 : 0.7;
   ctx.strokeRect(px, py, cellSize, cellSize);
 
-  if (showCodes && cellSize >= 20) {
+  if (showCodes && cellSize >= 15) {
     ctx.fillStyle = getContrastText(bead.hex);
     const fontSize =
       bead.code.length > 3
-        ? Math.max(7, Math.floor(cellSize * 0.28))
-        : Math.max(7.5, Math.floor(cellSize * 0.34));
+        ? Math.max(6.5, Math.floor(cellSize * 0.28))
+        : Math.max(6.5, Math.floor(cellSize * 0.34));
     ctx.font = `700 ${fontSize}px "JetBrains Mono", ui-monospace, Menlo, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
