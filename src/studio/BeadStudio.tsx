@@ -85,6 +85,8 @@ import BeadPhotoImporter from './BeadPhotoImporter';
 import StudioSettingsPopover from './StudioSettingsPopover';
 import ImageTuneDrawer from './ImageTuneDrawer';
 import PlayModePanel from './PlayModePanel';
+import { useAnimatedPresence } from './useAnimatedPresence';
+import './motion.css';
 
 type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg' | 'pan';
 type WorkspaceMode = 'edit' | 'preview' | 'play';
@@ -222,8 +224,17 @@ export default function BeadStudio({
   const [pdfSize, setPdfSize] = useState<2.6 | 5>(5);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [mobileSavePreviewUrl, setMobileSavePreviewUrl] = useState<string | null>(null);
+  const lastMobileSaveUrlRef = useRef<string | null>(null);
+  if (mobileSavePreviewUrl) lastMobileSaveUrlRef.current = mobileSavePreviewUrl;
   const [dragActive, setDragActive] = useState(false);
   const playTrackedRef = useRef(false);
+
+  // Smooth entry/exit presence states for drawers, sheets & popovers
+  const mobileDrawerPresence = useAnimatedPresence(mobileDrawerOpen, 260);
+  const mobileExportPresence = useAnimatedPresence(Boolean(mobileSavePreviewUrl), 260);
+  const importMenuPresence = useAnimatedPresence(showImportMenu, 170);
+  const exportMenuPresence = useAnimatedPresence(showExportMenu, 170);
+  const moreToolsPresence = useAnimatedPresence(showMoreToolsMenu, 170);
 
   // Undo / Redo history
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
@@ -1595,14 +1606,21 @@ export default function BeadStudio({
 
     return (
       <div className="flex h-full flex-col">
-        {/* Clean 2-Tab Switcher: Palette vs BOM */}
-        <div className="mb-3 grid grid-cols-2 rounded-xl bg-zinc-100 p-0.5 text-xs font-bold">
+        {/* Clean 2-Tab Switcher: Palette vs BOM with smooth sliding pill */}
+        <div className="relative mb-3 grid grid-cols-2 rounded-xl bg-zinc-100 p-0.5 text-xs font-bold">
+          <span
+            aria-hidden="true"
+            className="studio-segment-pill pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/2)] rounded-lg bg-white shadow-2xs"
+            style={{
+              transform: `translate3d(${rightTab === 'palette' ? '0%' : '100%'}, 0, 0)`,
+            }}
+          />
           <button
             type="button"
             onClick={() => setRightTab('palette')}
-            className={`rounded-lg py-1.5 transition ${
+            className={`relative z-10 rounded-lg py-1.5 transition-colors duration-200 ${
               rightTab === 'palette'
-                ? 'bg-white text-zinc-900 shadow-2xs'
+                ? 'text-zinc-900'
                 : 'text-zinc-500 hover:text-zinc-900'
             }`}
           >
@@ -1611,9 +1629,9 @@ export default function BeadStudio({
           <button
             type="button"
             onClick={() => setRightTab('bom')}
-            className={`rounded-lg py-1.5 transition ${
+            className={`relative z-10 rounded-lg py-1.5 transition-colors duration-200 ${
               rightTab === 'bom'
-                ? 'bg-white text-zinc-900 shadow-2xs'
+                ? 'text-zinc-900'
                 : 'text-zinc-500 hover:text-zinc-900'
             }`}
           >
@@ -1622,7 +1640,7 @@ export default function BeadStudio({
         </div>
 
         {rightTab === 'palette' ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div key="palette-tab" className="studio-tab-enter flex min-h-0 flex-1 flex-col gap-3">
             {/* Active Brush Card */}
             <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -1740,7 +1758,7 @@ export default function BeadStudio({
           </div>
         ) : (
           /* Live BOM Tab with Inline One-Click Swap */
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div key="bom-tab" className="studio-tab-enter flex min-h-0 flex-1 flex-col">
             <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-500">
               <span>
                 {isZh
@@ -1844,7 +1862,7 @@ export default function BeadStudio({
       }}
       className={`flex flex-col overflow-hidden bg-white ${
         fullscreen
-          ? 'fixed inset-0 z-50 h-[100dvh] rounded-none border-0 shadow-none pb-[env(safe-area-inset-bottom)]'
+          ? 'studio-fs-enter fixed inset-0 z-50 h-[100dvh] rounded-none border-0 shadow-none pb-[env(safe-area-inset-bottom)]'
           : 'relative rounded-xl border border-zinc-200/90 shadow-sm sm:rounded-2xl'
       }`}
     >
@@ -1932,13 +1950,16 @@ export default function BeadStudio({
               <ChevronDown className="hidden h-3 w-3 opacity-75 sm:inline" />
             </button>
 
-            {showImportMenu && (
+            {importMenuPresence.mounted && (
               <>
                 <div
                   className="fixed inset-0 z-30"
                   onClick={() => setShowImportMenu(false)}
                 />
-                <div className="absolute top-full left-0 z-40 mt-1.5 w-72 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xl">
+                <div
+                  data-state={importMenuPresence.state}
+                  className="studio-popover absolute top-full left-0 z-40 mt-1.5 w-72 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xl"
+                >
                   <div className="space-y-1">
                     <button
                       type="button"
@@ -2109,14 +2130,25 @@ export default function BeadStudio({
           </button>
         </div>
 
-        {/* Center: 3-Mode Primary Switcher (Edit | Preview | Play) */}
-        <div className="order-3 grid w-full grid-cols-3 rounded-xl border border-zinc-200 bg-zinc-100/80 p-0.5 text-xs font-bold md:order-2 md:inline-flex md:w-auto">
+        {/* Center: 3-Mode Primary Switcher (Edit | Preview | Play) with smooth sliding pill */}
+        <div className="relative order-3 grid w-full grid-cols-3 rounded-xl border border-zinc-200 bg-zinc-100/80 p-0.5 text-xs font-bold md:order-2 md:w-[276px]">
+          <span
+            aria-hidden="true"
+            className={`studio-segment-pill pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-lg shadow-2xs ${
+              workspaceMode === 'play' ? 'bg-emerald-600' : 'bg-white'
+            }`}
+            style={{
+              transform: `translate3d(${
+                workspaceMode === 'edit' ? '0%' : workspaceMode === 'preview' ? '100%' : '200%'
+              }, 0, 0)`,
+            }}
+          />
           <button
             type="button"
             onClick={() => switchWorkspaceMode('edit')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 transition-colors duration-200 ${
               workspaceMode === 'edit'
-                ? 'bg-white text-zinc-900 shadow-2xs'
+                ? 'text-zinc-900'
                 : 'text-zinc-600 hover:text-zinc-900'
             }`}
           >
@@ -2126,9 +2158,9 @@ export default function BeadStudio({
           <button
             type="button"
             onClick={() => switchWorkspaceMode('preview')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 transition-colors duration-200 ${
               workspaceMode === 'preview'
-                ? 'bg-white text-zinc-900 shadow-2xs'
+                ? 'text-zinc-900'
                 : 'text-zinc-600 hover:text-zinc-900'
             }`}
           >
@@ -2138,17 +2170,17 @@ export default function BeadStudio({
           <button
             type="button"
             onClick={() => switchWorkspaceMode('play')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 transition ${
+            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 transition-colors duration-200 ${
               workspaceMode === 'play'
-                ? 'bg-emerald-600 text-white shadow-2xs'
-                : 'text-emerald-700 hover:bg-emerald-50'
+                ? 'text-white'
+                : 'text-emerald-700 hover:text-emerald-900'
             }`}
           >
             <Play className="h-3 w-3 fill-current" />
             {isZh ? '开始拼豆' : 'Play'}
             {playStats.done > 0 && (
               <span
-                className={`rounded-full px-1 font-mono text-[9.5px] ${
+                className={`rounded-full px-1 font-mono text-[9.5px] transition-colors ${
                   workspaceMode === 'play'
                     ? 'bg-white/20 text-white'
                     : 'bg-emerald-100 text-emerald-800'
@@ -2186,13 +2218,16 @@ export default function BeadStudio({
               <ChevronDown className="hidden h-3 w-3 text-zinc-400 sm:inline" />
             </button>
 
-            {showExportMenu && (
+            {exportMenuPresence.mounted && (
               <>
                 <div
                   className="fixed inset-0 z-30"
                   onClick={() => setShowExportMenu(false)}
                 />
-                <div className="absolute top-full right-0 z-40 mt-1.5 w-64 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl">
+                <div
+                  data-state={exportMenuPresence.state}
+                  className="studio-popover absolute top-full right-0 z-40 mt-1.5 w-64 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl"
+                >
                   <div className="space-y-1">
                     <button
                       type="button"
@@ -2406,7 +2441,7 @@ export default function BeadStudio({
       {/* ==================== CONTEXTUAL BARS (only visible when relevant!) ==================== */}
       {/* 1. Image Conversion Fine-Tune Drawer (only while converting a freshly uploaded image) */}
       {sourceImage && workspaceMode !== 'play' && (
-        <div className="border-b border-zinc-200/80 bg-rose-50/40 px-3 py-2.5">
+        <div className="studio-strip-enter border-b border-zinc-200/80 bg-rose-50/40 px-3 py-2.5">
           <ImageTuneDrawer
             locale={locale}
             brightness={brightness}
@@ -2451,7 +2486,7 @@ export default function BeadStudio({
 
       {/* 2. Preview Mode Ironing Switcher Strip */}
       {workspaceMode === 'preview' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs">
+        <div className="studio-strip-enter flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3 py-2 text-xs">
           <div className="inline-flex flex-wrap items-center rounded-xl border border-zinc-200 bg-white p-0.5">
             {modeButtons.map((mb) => (
               <button
@@ -2482,7 +2517,7 @@ export default function BeadStudio({
 
       {/* 3. Reference Image Underlay / Overlay Bar (only when reference image attached) */}
       {referenceImage && workspaceMode !== 'play' && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-amber-200/80 bg-amber-50/80 px-3 py-1.5 text-xs">
+        <div className="studio-strip-enter flex flex-wrap items-center gap-2 border-b border-amber-200/80 bg-amber-50/80 px-3 py-1.5 text-xs">
           <span className="inline-flex shrink-0 items-center gap-1 font-bold text-amber-950">
             <Layers className="h-3.5 w-3.5 text-amber-700" />
             {isZh ? '参考图' : 'Ref'}
@@ -2569,7 +2604,7 @@ export default function BeadStudio({
 
       {/* 4. Play Mode Compact Top Strip (Board switcher + Tap/Pan + Awake on mobile/tablet) */}
       {workspaceMode === 'play' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-50/80 px-3 py-1.5 text-xs">
+        <div className="studio-strip-enter flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-50/80 px-3 py-1.5 text-xs">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 font-extrabold text-emerald-900">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -3010,13 +3045,16 @@ export default function BeadStudio({
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
-                {showMoreToolsMenu && (
+                {moreToolsPresence.mounted && (
                   <>
                     <div
                       className="fixed inset-0 z-30"
                       onClick={() => setShowMoreToolsMenu(false)}
                     />
-                    <div className="absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl">
+                    <div
+                      data-state={moreToolsPresence.state}
+                      className="studio-popover-up absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-xl"
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -3156,15 +3194,18 @@ export default function BeadStudio({
       </div>
 
       {/* ==================== MOBILE BOTTOM SHEET / TABLET SLIDE-OVER DRAWER ==================== */}
-      {mobileDrawerOpen && (
+      {mobileDrawerPresence.mounted && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-end bg-zinc-950/40 backdrop-blur-[1px] md:items-stretch lg:hidden"
+          data-state={mobileDrawerPresence.state}
+          className="studio-backdrop fixed inset-0 z-50 flex items-end justify-end bg-zinc-950/45 backdrop-blur-[2px] md:items-stretch lg:hidden"
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="flex h-[72vh] w-full flex-col rounded-t-3xl bg-white p-4 shadow-2xl md:h-full md:w-[320px] md:rounded-none md:rounded-l-2xl"
+            data-state={mobileDrawerPresence.state}
+            className="studio-drawer-responsive flex h-[72dvh] w-full flex-col rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl md:h-full md:w-[320px] md:rounded-none md:rounded-l-2xl md:pb-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-zinc-300/90 md:hidden" />
             <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
               <span className="text-xs font-extrabold text-zinc-900">
                 {workspaceMode === 'play'
@@ -3179,7 +3220,7 @@ export default function BeadStudio({
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
                 aria-label={isZh ? '关闭' : 'Close'}
-                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100"
+                className="rounded-lg p-1 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3274,19 +3315,22 @@ export default function BeadStudio({
         }}
       />
       {/* ==================== MOBILE EXPORT BOTTOM SHEET ==================== */}
-      {mobileSavePreviewUrl && (
+      {mobileExportPresence.mounted && lastMobileSaveUrlRef.current && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          data-state={mobileExportPresence.state}
+          className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={() => setMobileSavePreviewUrl(null)}
           role="dialog"
           aria-modal="true"
           aria-label={isZh ? '导出图纸' : 'Export Pattern'}
         >
           <div
-            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl"
+            data-state={mobileExportPresence.state}
+            className="studio-sheet-bottom flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3">
+            <div className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-zinc-300/90 sm:hidden" />
+            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 sm:py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-zinc-900">
                   {isZh ? '导出高清图纸' : 'Export Pattern'}
@@ -3301,14 +3345,14 @@ export default function BeadStudio({
                 type="button"
                 onClick={() => setMobileSavePreviewUrl(null)}
                 aria-label={isZh ? '关闭' : 'Close'}
-                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100"
+                className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="studio-scroll flex-1 overflow-auto bg-zinc-100 p-3">
               <img
-                src={mobileSavePreviewUrl}
+                src={mobileSavePreviewUrl ?? lastMobileSaveUrlRef.current}
                 alt={title}
                 className="mx-auto w-full rounded-xl border border-zinc-200 bg-white shadow-xs"
               />

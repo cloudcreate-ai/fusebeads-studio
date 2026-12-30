@@ -1,0 +1,265 @@
+/* Shared GPU-composited motion primitives for FuseBeads Studio.
+ * Animates only opacity and transform so transitions stay on the compositor thread,
+ * and respects prefers-reduced-motion case-by-case without abrupt global resets. */
+
+:root {
+  --studio-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --studio-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* Fallback curve first, enhanced by Baseline linear() spring curve */
+  --studio-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --studio-ease-spring: linear(
+      0,
+      0.012,
+      0.047 2.2%,
+      0.181 5.1%,
+      0.692 12.6%,
+      0.922 16.8%,
+      1.012 20.5%,
+      1.032 23.6%,
+      1.018 28.5%,
+      1.002 36%,
+      0.999 48%,
+      1
+    );
+  }
+}
+
+/* Backdrop overlay fade */
+.studio-backdrop {
+  opacity: 0;
+  transition: opacity 200ms var(--studio-ease-out);
+  will-change: opacity;
+}
+.studio-backdrop[data-state='closed'] {
+  pointer-events: none;
+}
+.studio-backdrop[data-state='open'] {
+  opacity: 1;
+}
+@starting-style {
+  .studio-backdrop[data-state='open'] {
+    opacity: 0;
+  }
+}
+
+/* Mobile bottom sheet -> Desktop centered dialog */
+.studio-sheet-bottom {
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  transition:
+    transform 260ms var(--studio-ease-out),
+    opacity 200ms var(--studio-ease-out);
+  will-change: transform, opacity;
+}
+.studio-sheet-bottom[data-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+@starting-style {
+  .studio-sheet-bottom[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@media (min-width: 640px) {
+  .studio-sheet-bottom {
+    transform: translate3d(0, 10px, 0) scale(0.97);
+    transition:
+      transform 220ms var(--studio-ease-out),
+      opacity 180ms var(--studio-ease-out);
+  }
+  .studio-sheet-bottom[data-state='open'] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  @starting-style {
+    .studio-sheet-bottom[data-state='open'] {
+      opacity: 0;
+      transform: translate3d(0, 10px, 0) scale(0.97);
+    }
+  }
+}
+
+/* Responsive inspector drawer: slide up on mobile (<768px), slide in from right on tablet (md+) */
+.studio-drawer-responsive {
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  transition:
+    transform 260ms var(--studio-ease-out),
+    opacity 200ms var(--studio-ease-out);
+  will-change: transform, opacity;
+}
+.studio-drawer-responsive[data-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+@starting-style {
+  .studio-drawer-responsive[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@media (min-width: 768px) {
+  .studio-drawer-responsive {
+    transform: translate3d(100%, 0, 0);
+  }
+  .studio-drawer-responsive[data-state='open'] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  @starting-style {
+    .studio-drawer-responsive[data-state='open'] {
+      opacity: 0;
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+}
+
+/* Floating dropdown popovers (downward & upward) */
+.studio-popover {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.96);
+  transform-origin: top center;
+  transition:
+    transform 170ms var(--studio-ease-out),
+    opacity 150ms var(--studio-ease-out);
+  will-change: transform, opacity;
+}
+.studio-popover[data-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+@starting-style {
+  .studio-popover[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.96);
+  }
+}
+
+.studio-popover-up {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.96);
+  transform-origin: bottom right;
+  transition:
+    transform 170ms var(--studio-ease-out),
+    opacity 150ms var(--studio-ease-out);
+  will-change: transform, opacity;
+}
+.studio-popover-up[data-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+@starting-style {
+  .studio-popover-up[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+}
+
+.studio-popover[data-state='closed'],
+.studio-popover-up[data-state='closed'] {
+  pointer-events: none;
+}
+
+/* Smooth entry for contextual bars (Preview / Play / Ref / Image Tune) */
+@keyframes studioStripIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Smooth settle when entering fullscreen focus */
+@keyframes studioFullscreenIn {
+  from {
+    opacity: 0.88;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Subtle panel content swap fade */
+@keyframes studioTabFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-strip-enter {
+    animation: studioStripIn 200ms var(--studio-ease-out) both;
+  }
+
+  .studio-fs-enter {
+    animation: studioFullscreenIn 220ms var(--studio-ease-out) both;
+  }
+
+  .studio-tab-enter {
+    animation: studioTabFadeIn 180ms var(--studio-ease-out) both;
+  }
+}
+
+/* Sliding segmented-control indicator pill */
+.studio-segment-pill {
+  transition:
+    transform 260ms var(--studio-ease-spring),
+    background-color 200ms ease;
+  will-change: transform;
+}
+
+/* Toast slide-up & fade */
+.studio-toast {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.97);
+  transition:
+    transform 220ms var(--studio-ease-out),
+    opacity 180ms var(--studio-ease-out);
+  will-change: transform, opacity;
+}
+.studio-toast[data-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+@starting-style {
+  .studio-toast[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+}
+
+/* Reduced motion: disable spatial transforms while keeping gentle quick fades */
+@media (prefers-reduced-motion: reduce) {
+  .studio-backdrop,
+  .studio-sheet-bottom,
+  .studio-drawer-responsive,
+  .studio-popover,
+  .studio-popover-up,
+  .studio-toast {
+    transform: none !important;
+    transition: opacity 100ms ease !important;
+  }
+
+  .studio-segment-pill {
+    transition:
+      transform 100ms ease,
+      background-color 120ms ease;
+  }
+}

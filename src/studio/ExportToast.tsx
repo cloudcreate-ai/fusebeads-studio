@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { STUDIO_TOAST_EVENT, type StudioToastDetail } from '../core/save-file';
+import { useAnimatedPresence } from './useAnimatedPresence';
 
 export default function ExportToast() {
   const [toast, setToast] = useState<StudioToastDetail | null>(null);
+  const lastToastRef = useRef<StudioToastDetail | null>(null);
+  if (toast) lastToastRef.current = toast;
+  const presence = useAnimatedPresence(Boolean(toast), 220);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -23,12 +27,13 @@ export default function ExportToast() {
     };
   }, []);
 
-  if (!toast) return null;
+  const displayToast = toast ?? lastToastRef.current;
+  if (!presence.mounted || !displayToast) return null;
 
   const toneStyle =
-    toast.tone === 'error'
+    displayToast.tone === 'error'
       ? 'border-rose-300 bg-rose-50 text-rose-900'
-      : toast.tone === 'info'
+      : displayToast.tone === 'info'
         ? 'border-zinc-300 bg-white text-zinc-800'
         : 'border-emerald-300 bg-emerald-50 text-emerald-950';
 
@@ -36,16 +41,17 @@ export default function ExportToast() {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed right-5 bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg transition ${toneStyle}`}
+      data-state={presence.state}
+      className={`studio-toast fixed right-4 bottom-4 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg sm:right-5 sm:bottom-5 ${toneStyle}`}
     >
-      {toast.tone === 'error' ? (
+      {displayToast.tone === 'error' ? (
         <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-      ) : toast.tone === 'info' ? (
+      ) : displayToast.tone === 'info' ? (
         <Info className="h-4 w-4 shrink-0 text-zinc-500" />
       ) : (
         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
       )}
-      <span className="break-all leading-relaxed">{toast.message}</span>
+      <span className="break-all leading-relaxed">{displayToast.message}</span>
       <button
         type="button"
         onClick={() => setToast(null)}

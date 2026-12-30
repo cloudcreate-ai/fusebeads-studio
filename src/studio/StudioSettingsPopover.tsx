@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Palette, X } from 'lucide-react';
+import { useAnimatedPresence } from './useAnimatedPresence';
 import {
   PALETTE_LIST,
   type BeadColor,
@@ -87,8 +88,9 @@ export default function StudioSettingsPopover({
   const isZh = locale === 'zh';
   const [showStashManager, setShowStashManager] = useState(false);
   const [stashPasteText, setStashPasteText] = useState('');
+  const presence = useAnimatedPresence(open, 250);
 
-  if (!open) return null;
+  if (!presence.mounted) return null;
 
   const applyPastedStash = () => {
     const tokens = stashPasteText
@@ -112,16 +114,19 @@ export default function StudioSettingsPopover({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      data-state={presence.state}
+      className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? '品牌与画布设置' : 'Brand & Canvas Settings'}
     >
       <div
-        className="studio-scroll max-h-[86vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-4 shadow-2xl sm:rounded-2xl sm:p-5"
+        data-state={presence.state}
+        className="studio-sheet-bottom studio-scroll max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-zinc-300/90 sm:hidden" />
         <div className="mb-3 flex items-center justify-between border-b border-zinc-100 pb-2.5">
           <div>
             <h3 className="text-sm font-extrabold text-zinc-900">

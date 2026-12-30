@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useAnimatedPresence } from './useAnimatedPresence';
 import { Camera, Check, Crop, RotateCcw, RotateCw, Sparkles, Upload, X } from 'lucide-react';
 import {
   reconstructBeadPhoto,
@@ -241,7 +242,8 @@ export default function BeadPhotoImporter({
     }
   }, [result]);
 
-  if (!open) return null;
+  const presence = useAnimatedPresence(open, 240);
+  if (!presence.mounted) return null;
 
   const getRelPoint = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = imgBoxRef.current?.getBoundingClientRect();
@@ -289,7 +291,8 @@ export default function BeadPhotoImporter({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-3 backdrop-blur-xs sm:p-5"
+      data-state={presence.state}
+      className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? '拼豆实物照反推图纸' : 'Finished Bead Photo to Pattern'}
@@ -297,7 +300,10 @@ export default function BeadPhotoImporter({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-2xl">
+      <div
+        data-state={presence.state}
+        className="studio-sheet-bottom flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-zinc-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl sm:pb-0"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
