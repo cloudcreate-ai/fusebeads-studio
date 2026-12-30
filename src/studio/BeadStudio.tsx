@@ -1640,10 +1640,36 @@ export default function BeadStudio({
     }
 
     if (tool === 'pick-bg') {
-      const picked = cells[idx];
-      if (picked) {
-        setBgColorHex(picked.hex);
+      let pickedHex: string | null = null;
+      if (sourceImage) {
+        const tmp = document.createElement('canvas');
+        tmp.width = width;
+        tmp.height = height;
+        const tctx = tmp.getContext('2d', { willReadFrequently: true });
+        if (tctx) {
+          if (pixelExact) {
+            tctx.imageSmoothingEnabled = false;
+          } else {
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'high';
+          }
+          tctx.drawImage(sourceImage, 0, 0, width, height);
+          const px = tctx.getImageData(x, y, 1, 1).data;
+          const toHex = (n: number) => n.toString(16).padStart(2, '0');
+          pickedHex = `#${toHex(px[0])}${toHex(px[1])}${toHex(px[2])}`;
+        }
+      }
+      if (!pickedHex) {
+        const picked = cells[idx];
+        if (picked) pickedHex = picked.hex;
+      }
+      if (pickedHex) {
+        setBgColorHex(pickedHex);
         setBgRemovalMode('custom');
+        emitStudioToast(
+          isZh ? `已吸取背景色 ${pickedHex.toUpperCase()}` : `Picked bg color ${pickedHex.toUpperCase()}`,
+          'info'
+        );
       }
       setTool('pencil');
       return;
