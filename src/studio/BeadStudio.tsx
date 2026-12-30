@@ -755,6 +755,20 @@ export default function BeadStudio({
     return () => window.removeEventListener('paste', onPaste);
   }, [loadImageFile]);
 
+  // Safety net: always clear file-drop overlay if drag cancels or finishes anywhere in the window
+  useEffect(() => {
+    if (!dragActive) return;
+    const clearDrag = () => setDragActive(false);
+    window.addEventListener('dragend', clearDrag);
+    window.addEventListener('drop', clearDrag);
+    window.addEventListener('blur', clearDrag);
+    return () => {
+      window.removeEventListener('dragend', clearDrag);
+      window.removeEventListener('drop', clearDrag);
+      window.removeEventListener('blur', clearDrag);
+    };
+  }, [dragActive]);
+
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
@@ -2299,13 +2313,20 @@ export default function BeadStudio({
   return (
     <div
       onDragOver={(e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
-        setDragActive(true);
+        if (!dragActive) setDragActive(true);
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDragActive(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDragActive(false);
+        }
       }}
       onDrop={(e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) {
+          setDragActive(false);
+          return;
+        }
         e.preventDefault();
         setDragActive(false);
         const file = e.dataTransfer.files?.[0];
