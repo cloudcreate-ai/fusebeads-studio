@@ -2322,7 +2322,7 @@ export default function BeadStudio({
             )}
           </div>
 
-          {/* 1-Tap Immersive Fullscreen Focus Toggle (visible on ALL screens including small phones!) */}
+          {/* 1-Tap Immersive Fullscreen Focus Toggle (prominent Indigo CTA on ALL screens!) */}
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -2338,25 +2338,29 @@ export default function BeadStudio({
             title={
               fullscreen
                 ? isZh
-                  ? '退出全屏专注模式 (Esc)'
-                  : 'Exit Focus Fullscreen (Esc)'
+                  ? '退出沉浸全屏 (Esc)'
+                  : 'Exit Immersive Fullscreen (Esc)'
                 : isZh
                   ? '一键全屏沉浸拼豆'
-                  : 'Fullscreen Immersive Mode'
+                  : 'Enter Immersive Fullscreen Mode'
             }
-            className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-bold shadow-2xs transition sm:px-2.5 sm:text-xs ${
               fullscreen
-                ? 'border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800'
-                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+                ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+                : 'bg-indigo-600 text-white hover:bg-indigo-700'
             }`}
           >
             {fullscreen ? (
               <>
                 <Minimize2 className="h-3.5 w-3.5" />
-                <span className="text-[11px]">{isZh ? '退出' : 'Exit'}</span>
+                <span>{isZh ? '退出全屏' : 'Exit'}</span>
               </>
             ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="sm:hidden">{isZh ? '全屏' : 'Full'}</span>
+                <span className="hidden sm:inline">{isZh ? '沉浸全屏' : 'Full Screen'}</span>
+              </>
             )}
           </button>
 
@@ -2678,17 +2682,6 @@ export default function BeadStudio({
               >
                 <Sun className="h-3 w-3" />
                 <span className="hidden sm:inline">{isZh ? '常亮' : 'Awake'}</span>
-              </button>
-            )}
-
-            {!fullscreen && (
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-800"
-              >
-                <Maximize2 className="h-3 w-3" />
-                <span>{isZh ? '沉浸全屏' : 'Full Screen'}</span>
               </button>
             )}
           </div>
