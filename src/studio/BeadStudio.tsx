@@ -16,6 +16,7 @@ import {
   FileJson,
   Flame,
   FlipHorizontal2,
+  FolderOpen,
   Grid3X3,
   Hand,
   ImagePlus,
@@ -90,6 +91,15 @@ import BeadPhotoImporter from './BeadPhotoImporter';
 import StudioSettingsPopover from './StudioSettingsPopover';
 import ImageTuneDrawer from './ImageTuneDrawer';
 import PlayModePanel from './PlayModePanel';
+import PatternSwitcherModal, {
+  deserializeCodesToCells,
+  loadLastDraftPattern,
+  loadSavedLocalPatterns,
+  persistSavedLocalPatterns,
+  saveLastDraftPattern,
+  serializeCellsToCodes,
+  type SavedLocalPattern,
+} from './PatternSwitcherModal';
 import { useAnimatedPresence } from './useAnimatedPresence';
 import { useSwipeDownToDismiss } from './useSwipeDownToDismiss';
 import './motion.css';
@@ -151,6 +161,12 @@ export default function BeadStudio({
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMoreToolsMenu, setShowMoreToolsMenu] = useState(false);
+  const [showPatternSwitcher, setShowPatternSwitcher] = useState(false);
+  const [savedPatterns, setSavedPatterns] = useState<SavedLocalPattern[]>(() =>
+    typeof window !== 'undefined' ? loadSavedLocalPatterns() : []
+  );
+  const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
+  const draftHydratedRef = useRef(false);
 
   // Core studio state
   const [title, setTitle] = useState(isZh ? '我的拼豆图纸' : 'My Fuse Bead Pattern');
@@ -557,9 +573,11 @@ export default function BeadStudio({
     []
   );
 
-  // Load initial pattern from URL query (?pattern=slug&brand=mard OR ?w=45&h=38&brand=mard) or default sample
+  // Load initial pattern once on mount: URL query (?pattern= / ?w=&h=) -> last local draft -> default sample
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
     const slug = params.get('pattern');
     const qBrand = params.get('brand') as BrandId | null;
@@ -587,6 +605,33 @@ export default function BeadStudio({
       return;
     }
 
+    // Restore last in-progress local draft if no explicit URL pattern was requested
+    if (!slug) {
+      const lastDraft = loadLastDraftPattern();
+      if (lastDraft && lastDraft.totalBeads > 0) {
+        const restoredCells = deserializeCodesToCells(
+          lastDraft.codes,
+          lastDraft.width,
+          lastDraft.height,
+          lastDraft.brand
+        );
+        setBrand(lastDraft.brand);
+        setMixBrands(lastDraft.mixBrands ?? []);
+        setPdfSize(lastDraft.brand === 'mard' ? 2.6 : 5);
+        setBoardSplit(lastDraft.brand === 'mard' ? 52 : 29);
+        setTitle(lastDraft.title);
+        setWidth(lastDraft.width);
+        setHeight(lastDraft.height);
+        setCells(restoredCells);
+        if (lastDraft.id && !lastDraft.id.startsWith('draft')) {
+          setActiveSavedId(lastDraft.id);
+        }
+        const firstBead = restoredCells.find(Boolean);
+        if (firstBead) setActiveColorCode(firstBead.code);
+        return;
+      }
+    }
+
     const effectiveSlug = slug || defaultPatternSlug;
     const chosen =
       (effectiveSlug ? libraryPatterns.find((p) => p.slug === effectiveSlug) : libraryPatterns[0]) ??
@@ -604,6 +649,27 @@ export default function BeadStudio({
       if (resolved.bom[0]) setActiveColorCode(resolved.bom[0].color.code);
     }
   }, [libraryPatterns, locale, isZh, defaultPatternSlug]);
+
+  // Debounced auto-save of the current canvas into private app storage so progress survives app restarts
+  useEffect(() => {
+    if (typeof window === 'undefined' || !draftHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const total = cells.reduce((acc, c) => acc + (c ? 1 : 0), 0);
+      if (total === 0) return;
+      saveLastDraftPattern({
+        id: activeSavedId || 'draft-current',
+        title,
+        width,
+        height,
+        brand,
+        mixBrands: mixBrands.length > 0 ? mixBrands : undefined,
+        codes: serializeCellsToCodes(cells, brand),
+        totalBeads: total,
+        updatedAt: Date.now(),
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [title, width, height, brand, mixBrands, cells, activeSavedId]);
 
   // Re-run image conversion whenever sourceImage or conversion parameters change
   useEffect(() => {
@@ -823,6 +889,7 @@ export default function BeadStudio({
         setShowExportMenu(false);
         setShowMoreToolsMenu(false);
         setShowSettingsModal(false);
+        setShowPatternSwitcher(false);
         setMobileDrawerOpen(false);
         if (fullscreen) setFullscreen(false);
         return;
@@ -957,6 +1024,7 @@ export default function BeadStudio({
     setRefOpacity(0);
     pushHistory(width, height, cells);
     const resolved = resolvePatternForBrand(p, brand);
+    setActiveSavedId(null);
     setTitle(p.title[locale]);
     setWidth(p.width);
     setHeight(p.height);
@@ -967,8 +1035,78 @@ export default function BeadStudio({
     setShowImportMenu(false);
   };
 
+  const handleSavePatternLocally = useCallback(
+    (customTitle?: string, asNewCopy = false) => {
+      const nextTitle = (customTitle ?? title).trim() || (isZh ? '我的拼豆图纸' : 'My Fuse Bead Pattern');
+      const now = Date.now();
+      const targetId =
+        !asNewCopy && activeSavedId && savedPatterns.some((p) => p.id === activeSavedId)
+          ? activeSavedId
+          : `local-${now}`;
+      const record: SavedLocalPattern = {
+        id: targetId,
+        title: nextTitle,
+        width,
+        height,
+        brand,
+        mixBrands: mixBrands.length > 0 ? mixBrands : undefined,
+        codes: serializeCellsToCodes(cells, brand),
+        totalBeads: cells.reduce((acc, c) => acc + (c ? 1 : 0), 0),
+        updatedAt: now,
+      };
+      const nextList = [record, ...savedPatterns.filter((p) => p.id !== targetId)];
+      if (persistSavedLocalPatterns(nextList)) {
+        setSavedPatterns(nextList);
+        setActiveSavedId(targetId);
+        setTitle(nextTitle);
+        emitStudioToast(
+          isZh ? `已保存到「我的图纸」：${nextTitle}` : `Saved to My Patterns: ${nextTitle}`,
+          'success'
+        );
+      } else {
+        emitStudioToast(
+          isZh ? '本地存储空间不足，请先清理旧图纸' : 'Local storage full — please remove old patterns',
+          'error'
+        );
+      }
+    },
+    [title, isZh, activeSavedId, savedPatterns, width, height, brand, mixBrands, cells]
+  );
+
+  const handleSelectSavedPattern = (p: SavedLocalPattern) => {
+    setSourceImage(null);
+    setReferenceImage(null);
+    setRefOpacity(0);
+    pushHistory(width, height, cells);
+    setBrand(p.brand);
+    setMixBrands(p.mixBrands ?? []);
+    setTitle(p.title);
+    setWidth(p.width);
+    setHeight(p.height);
+    const nextCells = deserializeCodesToCells(p.codes, p.width, p.height, p.brand);
+    setCells(nextCells);
+    setActiveSavedId(p.id);
+    setSpotlightCode(null);
+    setActiveBoardIndex(null);
+    const firstBead = nextCells.find(Boolean);
+    if (firstBead) setActiveColorCode(firstBead.code);
+    emitStudioToast(
+      isZh ? `已切换图纸：${p.title}` : `Switched to: ${p.title}`,
+      'info'
+    );
+  };
+
+  const handleDeleteSavedPattern = (id: string) => {
+    const nextList = savedPatterns.filter((p) => p.id !== id);
+    persistSavedLocalPatterns(nextList);
+    setSavedPatterns(nextList);
+    if (activeSavedId === id) setActiveSavedId(null);
+    emitStudioToast(isZh ? '已删除图纸' : 'Pattern deleted', 'info');
+  };
+
   const handleBlankCanvas = (w: number, h: number) => {
     setSourceImage(null);
+    setActiveSavedId(null);
     pushHistory(width, height, cells);
     setWidth(w);
     setHeight(h);
@@ -2511,30 +2649,45 @@ export default function BeadStudio({
                         type="button"
                         onClick={() => {
                           setShowImportMenu(false);
+                          setShowPatternSwitcher(true);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        {isZh
+                          ? `切换图纸${savedPatterns.length > 0 ? ` (${savedPatterns.length})` : ''}`
+                          : `Patterns${savedPatterns.length > 0 ? ` (${savedPatterns.length})` : ''}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowImportMenu(false);
                           handleBlankCanvas(width, height);
                         }}
                         className="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50"
                       >
                         {isZh ? '空白画布' : 'Blank Canvas'}
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Quick URL Loader (desktop/web helper) */}
+                  <div className="mt-2.5 hidden border-t border-zinc-100 pt-2 sm:block">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-zinc-400 uppercase">
+                        <Link2 className="h-3 w-3" />
+                        {isZh ? '图片链接导入' : 'Load Image URL'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
                           setShowImportMenu(false);
                           jsonInputRef.current?.click();
                         }}
-                        className="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50"
+                        className="text-[10px] font-semibold text-zinc-500 underline hover:text-zinc-900"
                       >
                         {isZh ? '打开 .json' : 'Open .json'}
                       </button>
-                    </div>
-                  </div>
-
-                  {/* Quick URL Loader */}
-                  <div className="mt-2.5 border-t border-zinc-100 pt-2">
-                    <div className="mb-1 flex items-center gap-1 text-[10px] font-bold text-zinc-400 uppercase">
-                      <Link2 className="h-3 w-3" />
-                      {isZh ? '图片链接导入' : 'Load Image URL'}
                     </div>
                     <div className="flex gap-1">
                       <input
@@ -2560,8 +2713,20 @@ export default function BeadStudio({
                   {/* Quick Sample Patterns */}
                   {libraryPatterns.length > 0 && (
                     <div className="mt-2.5 border-t border-zinc-100 pt-2">
-                      <div className="mb-1.5 text-[10px] font-bold text-zinc-400 uppercase">
-                        {isZh ? '示例图纸快速试玩' : 'Try Sample Pattern'}
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-zinc-400 uppercase">
+                          {isZh ? '快速切换图纸' : 'Quick Switch'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowImportMenu(false);
+                            setShowPatternSwitcher(true);
+                          }}
+                          className="text-[10px] font-bold text-rose-600 hover:underline"
+                        >
+                          {isZh ? '查看全部 →' : 'All →'}
+                        </button>
                       </div>
                       <div className="flex flex-wrap gap-1">
                         {libraryPatterns.slice(0, 6).map((p) => (
@@ -4154,10 +4319,41 @@ export default function BeadStudio({
                       : '5mm'}
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleSavePatternLocally();
+                  setMobileSavePreviewUrl(null);
+                  setShowPatternSwitcher(true);
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50 active:scale-[0.99]"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-rose-500" />
+                {isZh ? '存到「我的图纸」以便随时切换' : 'Save to My Patterns (In-App)'}
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      <PatternSwitcherModal
+        open={showPatternSwitcher}
+        locale={locale}
+        currentTitle={title}
+        activeSavedId={activeSavedId}
+        activeBrand={brand}
+        savedPatterns={savedPatterns}
+        libraryPatterns={libraryPatterns}
+        onClose={() => setShowPatternSwitcher(false)}
+        onSaveCurrent={(customTitle, asNewCopy) =>
+          handleSavePatternLocally(customTitle, asNewCopy)
+        }
+        onSelectSaved={handleSelectSavedPattern}
+        onDeleteSaved={handleDeleteSavedPattern}
+        onSelectLibrary={handleLoadLibraryPattern}
+        onNewBlank={() => handleBlankCanvas(width, height)}
+      />
 
       <ExportToast />
     </div>
