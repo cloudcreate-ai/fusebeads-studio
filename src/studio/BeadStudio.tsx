@@ -649,6 +649,28 @@ export default function BeadStudio({
     setCells(next.cells);
   }, [redoStack, width, height, cells]);
 
+  // Lock body scroll & optionally trigger native fullscreen for true edge-to-edge immersive crafting
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (!fullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [fullscreen]);
+
+  const toggleFullscreen = useCallback(() => {
+    setFullscreen((prev) => {
+      const next = !prev;
+      onTrackEvent?.('toggle_fullscreen', {
+        enabled: next,
+        mode: workspaceMode,
+      });
+      return next;
+    });
+  }, [onTrackEvent, workspaceMode]);
+
   // Keyboard shortcuts (B/E/G/I/R/H + Undo/Redo + Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1822,8 +1844,8 @@ export default function BeadStudio({
       }}
       className={`relative flex flex-col overflow-hidden border border-zinc-200/90 bg-white shadow-sm ${
         fullscreen
-          ? 'fixed inset-0 z-50 h-screen rounded-none border-0'
-          : 'rounded-2xl'
+          ? 'fixed inset-0 z-50 h-[100dvh] rounded-none border-0 pb-[env(safe-area-inset-bottom)]'
+          : 'rounded-xl sm:rounded-2xl'
       }`}
     >
       {/* Hidden shared file inputs */}
@@ -1891,9 +1913,9 @@ export default function BeadStudio({
       )}
 
       {/* ==================== TOP COMPACT STUDIO BAR ==================== */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white px-2.5 py-2 sm:px-3">
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-1.5 border-b border-zinc-200/80 bg-white px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
         {/* Left: Primary Import + Bead Photo + Brand/Size Pill */}
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
           {/* + Import / New Menu */}
           <div className="relative">
             <button
@@ -1903,11 +1925,11 @@ export default function BeadStudio({
                 setShowExportMenu(false);
                 setShowMoreToolsMenu(false);
               }}
-              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-zinc-800"
+              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-2 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-zinc-800 sm:px-2.5"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isZh ? '导入' : 'Import'}</span>
-              <ChevronDown className="h-3 w-3 opacity-75" />
+              <ChevronDown className="hidden h-3 w-3 opacity-75 sm:inline" />
             </button>
 
             {showImportMenu && (
@@ -2053,15 +2075,16 @@ export default function BeadStudio({
               setShowBeadPhotoModal(true);
               onTrackEvent?.('open_bead_photo_modal', { source: 'topbar' });
             }}
+            aria-label={isZh ? '实物转图' : 'Bead Photo'}
             title={
               isZh
                 ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
                 : 'Reconstruct an exact pattern from a finished fuse-bead photo'
             }
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:px-2.5"
           >
             <Camera className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline sm:inline">
+            <span className="hidden sm:inline">
               {isZh ? '实物转图' : 'Bead Photo'}
             </span>
           </button>
@@ -2071,10 +2094,10 @@ export default function BeadStudio({
             type="button"
             onClick={() => setShowSettingsModal(true)}
             title={isZh ? '修改画布尺寸、拼豆品牌与我的豆库' : 'Configure canvas size, brand & bead stash'}
-            className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold text-zinc-800 transition hover:border-zinc-400 hover:bg-white"
+            className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] font-bold text-zinc-800 transition hover:border-zinc-400 hover:bg-white sm:px-2.5 sm:text-xs"
           >
             <SlidersHorizontal className="hidden h-3 w-3 text-zinc-500 sm:inline" />
-            <span className="font-mono text-[11.5px]">
+            <span className="font-mono">
               {width}×{height}
             </span>
             <span className="text-zinc-300">·</span>
@@ -2298,29 +2321,45 @@ export default function BeadStudio({
             )}
           </div>
 
-          {/* Fullscreen Focus Toggle */}
+          {/* 1-Tap Immersive Fullscreen Focus Toggle (visible on ALL screens including small phones!) */}
           <button
             type="button"
-            onClick={() => setFullscreen((v) => !v)}
+            onClick={toggleFullscreen}
+            aria-label={
+              fullscreen
+                ? isZh
+                  ? '退出全屏'
+                  : 'Exit Fullscreen'
+                : isZh
+                  ? '沉浸全屏'
+                  : 'Fullscreen Focus'
+            }
             title={
               fullscreen
                 ? isZh
                   ? '退出全屏专注模式 (Esc)'
                   : 'Exit Focus Fullscreen (Esc)'
                 : isZh
-                  ? '全屏专注模式'
-                  : 'Fullscreen Focus Mode'
+                  ? '一键全屏沉浸拼豆'
+                  : 'Fullscreen Immersive Mode'
             }
-            className="hidden rounded-xl border border-zinc-200 bg-white p-1.5 text-zinc-700 transition hover:bg-zinc-100 sm:inline-flex"
+            className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-bold transition ${
+              fullscreen
+                ? 'border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800'
+                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+            }`}
           >
             {fullscreen ? (
-              <Minimize2 className="h-4 w-4" />
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="text-[11px]">{isZh ? '退出' : 'Exit'}</span>
+              </>
             ) : (
-              <Maximize2 className="h-4 w-4" />
+              <Maximize2 className="h-3.5 w-3.5" />
             )}
           </button>
 
-          {/* Tablet Drawer Trigger (md..lg) */}
+          {/* Tablet Drawer Trigger (md only; phones use bottom Thumb Dock so top bar never overflows 360px!) */}
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
@@ -2333,7 +2372,7 @@ export default function BeadStudio({
                   ? '打开色板与物料单'
                   : 'Open Palette & Bead List'
             }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 lg:hidden"
+            className="hidden items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 md:inline-flex lg:hidden"
           >
             {workspaceMode === 'play' ? (
               <>
@@ -2640,6 +2679,17 @@ export default function BeadStudio({
                 <span className="hidden sm:inline">{isZh ? '常亮' : 'Awake'}</span>
               </button>
             )}
+
+            {!fullscreen && (
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-800"
+              >
+                <Maximize2 className="h-3 w-3" />
+                <span>{isZh ? '沉浸全屏' : 'Full Screen'}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -2647,7 +2697,7 @@ export default function BeadStudio({
       {/* ==================== MAIN CANVAS WORKSPACE (75%–85% CANVAS!) ==================== */}
       <div
         className={`relative flex min-h-0 flex-1 ${
-          fullscreen ? 'h-0' : 'min-h-[420px] sm:min-h-[540px] lg:h-[640px]'
+          fullscreen ? 'h-0' : 'h-[56dvh] min-h-[340px] sm:h-[540px] lg:h-[640px]'
         }`}
       >
         {/* LEFT 52px VERTICAL TOOL RAIL (md+ only, auto-hidden in Play Mode!) */}

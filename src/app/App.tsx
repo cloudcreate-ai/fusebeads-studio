@@ -110,7 +110,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900">
       {/* Compact Desktop / PWA Header */}
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 sm:gap-3 sm:px-4 sm:py-2">
           {/* Brand + Offline Badge */}
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2">
@@ -205,7 +205,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-2 py-2.5 sm:px-4 sm:py-3.5">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-1 py-1.5 sm:px-4 sm:py-3">
         {tab === 'studio' ? (
           <BeadStudio
             locale={locale}
