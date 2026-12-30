@@ -2,7 +2,7 @@
 
 Open-source, **100% local & offline** fuse bead pattern maker and cross-brand color converter powering **[FuseBeads.io](https://fusebeads.io)**.
 
-Zero accounts, zero server uploads, zero ads — use it instantly as an installable **Offline PWA**, download a **Standalone Desktop App** (macOS / Windows / Linux via Tauri v2), or embed its core engine in your own app.
+Zero accounts, zero server uploads, zero ads — use it instantly as an installable **Offline PWA**, download a **Standalone Desktop App** (Windows / macOS via Tauri v2), or embed its core engine in your own app.
 
 ---
 
@@ -11,8 +11,8 @@ Zero accounts, zero server uploads, zero ads — use it instantly as an installa
 ### Option 1 — Instant Offline PWA (Desktop, iPad, Phone)
 Open **[studio.fusebeads.io](https://studio.fusebeads.io)** in Chrome, Edge, or Safari and click **"Install App"** (or **Add to Dock / Home Screen**). Once installed, it runs in its own app window and works completely offline.
 
-### Option 2 — Standalone Desktop Installer (macOS / Windows / Linux)
-Download the latest `.dmg`, `.exe` / `.msi`, or `.AppImage` / `.deb` installer directly from **[GitHub Releases](https://github.com/cloudcreate-ai/fusebeads-studio/releases)** — double-click to install, no browser or Node.js required.
+### Option 2 — Standalone Desktop Installer (Windows / macOS)
+Download the latest `.exe` / `.msi` or `.dmg` installer directly from **[GitHub Releases](https://github.com/cloudcreate-ai/fusebeads-studio/releases)** — double-click to install, no browser or Node.js required.
 
 *(Looking for free structured bead patterns, Emoji templates & ironing guides? Visit **[FuseBeads.io](https://fusebeads.io)**.)*
 
@@ -87,11 +87,11 @@ Requires the [Rust toolchain](https://rustup.rs/) installed:
 
 ```bash
 pnpm desktop:dev     # Launch native desktop window with hot reload
-pnpm desktop:build   # Build native installer (.dmg / .exe / .AppImage)
+pnpm desktop:build   # Build native installer (.exe / .dmg)
 ```
 
 ### Publishing a Desktop Release
-Tag a release and push to GitHub — GitHub Actions automatically builds macOS (Apple Silicon & Intel), Windows, and Linux installers and creates a draft Release:
+Tag a release and push to GitHub — GitHub Actions automatically builds Windows and macOS (Apple Silicon & Intel) installers and creates a draft Release:
 
 ```bash
 git tag v0.2.0
