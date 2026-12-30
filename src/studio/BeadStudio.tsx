@@ -86,6 +86,7 @@ import StudioSettingsPopover from './StudioSettingsPopover';
 import ImageTuneDrawer from './ImageTuneDrawer';
 import PlayModePanel from './PlayModePanel';
 import { useAnimatedPresence } from './useAnimatedPresence';
+import { useSwipeDownToDismiss } from './useSwipeDownToDismiss';
 import './motion.css';
 
 type ToolMode = 'pencil' | 'eraser' | 'bucket' | 'eyedropper' | 'replace' | 'pick-bg' | 'pan';
@@ -235,6 +236,19 @@ export default function BeadStudio({
   const importMenuPresence = useAnimatedPresence(showImportMenu, 170);
   const exportMenuPresence = useAnimatedPresence(showExportMenu, 170);
   const moreToolsPresence = useAnimatedPresence(showMoreToolsMenu, 170);
+
+  const closeMobileDrawer = useCallback(() => setMobileDrawerOpen(false), []);
+  const closeMobileExport = useCallback(() => setMobileSavePreviewUrl(null), []);
+  const mobileDrawerSwipe = useSwipeDownToDismiss({
+    open: mobileDrawerOpen,
+    onClose: closeMobileDrawer,
+    maxViewportWidth: 768,
+  });
+  const mobileExportSwipe = useSwipeDownToDismiss({
+    open: Boolean(mobileSavePreviewUrl),
+    onClose: closeMobileExport,
+    maxViewportWidth: 640,
+  });
 
   // Undo / Redo history
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
@@ -3197,33 +3211,40 @@ export default function BeadStudio({
       {mobileDrawerPresence.mounted && (
         <div
           data-state={mobileDrawerPresence.state}
+          style={mobileDrawerSwipe.backdropStyle}
           className="studio-backdrop fixed inset-0 z-50 flex items-end justify-end bg-zinc-950/45 backdrop-blur-[2px] md:items-stretch lg:hidden"
-          onClick={() => setMobileDrawerOpen(false)}
+          onClick={closeMobileDrawer}
         >
           <div
             data-state={mobileDrawerPresence.state}
-            className="studio-drawer-responsive flex h-[72dvh] w-full flex-col rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl md:h-full md:w-[320px] md:rounded-none md:rounded-l-2xl md:pb-4"
+            style={mobileDrawerSwipe.sheetStyle}
+            className="studio-drawer-responsive flex h-[72dvh] w-full flex-col rounded-t-3xl bg-white p-4 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl md:h-full md:w-[320px] md:rounded-none md:rounded-l-2xl md:p-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-zinc-300/90 md:hidden" />
-            <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
-              <span className="text-xs font-extrabold text-zinc-900">
-                {workspaceMode === 'play'
-                  ? isZh
-                    ? '拼豆进度、分板与 1:1 透光校准'
-                    : 'Play Progress, Boards & 1:1 Lightbox'
-                  : isZh
-                    ? '色板与实时物料单'
-                    : 'Color Palette & Bead List'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileDrawerOpen(false)}
-                aria-label={isZh ? '关闭' : 'Close'}
-                className="rounded-lg p-1 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div
+              {...mobileDrawerSwipe.handleProps}
+              className="touch-none select-none cursor-grab pt-2.5 active:cursor-grabbing md:cursor-auto md:pt-0"
+            >
+              <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-zinc-300 md:hidden" />
+              <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
+                <span className="text-xs font-extrabold text-zinc-900">
+                  {workspaceMode === 'play'
+                    ? isZh
+                      ? '拼豆进度、分板与 1:1 透光校准'
+                      : 'Play Progress, Boards & 1:1 Lightbox'
+                    : isZh
+                      ? '色板与实时物料单'
+                      : 'Color Palette & Bead List'}
+                </span>
+                <button
+                  type="button"
+                  onClick={closeMobileDrawer}
+                  aria-label={isZh ? '关闭' : 'Close'}
+                  className="rounded-lg p-1 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
             <div className="min-h-0 flex-1">{renderInspectorBody()}</div>
           </div>
@@ -3318,37 +3339,44 @@ export default function BeadStudio({
       {mobileExportPresence.mounted && lastMobileSaveUrlRef.current && (
         <div
           data-state={mobileExportPresence.state}
+          style={mobileExportSwipe.backdropStyle}
           className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-          onClick={() => setMobileSavePreviewUrl(null)}
+          onClick={closeMobileExport}
           role="dialog"
           aria-modal="true"
           aria-label={isZh ? '导出图纸' : 'Export Pattern'}
         >
           <div
             data-state={mobileExportPresence.state}
+            style={mobileExportSwipe.sheetStyle}
             className="studio-sheet-bottom flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-zinc-300/90 sm:hidden" />
-            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 sm:py-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-zinc-900">
-                  {isZh ? '导出高清图纸' : 'Export Pattern'}
-                </h3>
-                <p className="text-[11px] text-zinc-500">
-                  {isZh
-                    ? '长按下方预览图可直接存相册，或点按钮保存'
-                    : 'Long-press the preview to save to Photos, or tap below'}
-                </p>
+            <div
+              {...mobileExportSwipe.handleProps}
+              className="touch-none select-none cursor-grab border-b border-zinc-100 px-4 pt-2.5 pb-2.5 active:cursor-grabbing sm:cursor-auto sm:py-3"
+            >
+              <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-extrabold text-zinc-900">
+                    {isZh ? '导出高清图纸' : 'Export Pattern'}
+                  </h3>
+                  <p className="text-[11px] text-zinc-500">
+                    {isZh
+                      ? '长按下方预览图可直接存相册，或点按钮保存'
+                      : 'Long-press the preview to save to Photos, or tap below'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeMobileExport}
+                  aria-label={isZh ? '关闭' : 'Close'}
+                  className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileSavePreviewUrl(null)}
-                aria-label={isZh ? '关闭' : 'Close'}
-                className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
             <div className="studio-scroll flex-1 overflow-auto bg-zinc-100 p-3">
               <img

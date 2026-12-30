@@ -35,7 +35,7 @@ export function useAnimatedPresence(open: boolean, exitMs = 240) {
   }, [open, exitMs]);
 
   return {
-    mounted,
-    state: visible ? ('open' as const) : ('closed' as const),
+    mounted: open || mounted,
+    state: open && visible ? ('open' as const) : ('closed' as const),
   };
 }

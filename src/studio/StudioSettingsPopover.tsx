@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Palette, X } from 'lucide-react';
 import { useAnimatedPresence } from './useAnimatedPresence';
+import { useSwipeDownToDismiss } from './useSwipeDownToDismiss';
 import {
   PALETTE_LIST,
   type BeadColor,
@@ -89,6 +90,7 @@ export default function StudioSettingsPopover({
   const [showStashManager, setShowStashManager] = useState(false);
   const [stashPasteText, setStashPasteText] = useState('');
   const presence = useAnimatedPresence(open, 250);
+  const swipe = useSwipeDownToDismiss({ open, onClose, maxViewportWidth: 640 });
 
   if (!presence.mounted) return null;
 
@@ -115,6 +117,7 @@ export default function StudioSettingsPopover({
   return (
     <div
       data-state={presence.state}
+      style={swipe.backdropStyle}
       className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
@@ -123,30 +126,36 @@ export default function StudioSettingsPopover({
     >
       <div
         data-state={presence.state}
-        className="studio-sheet-bottom studio-scroll max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:p-5"
+        style={swipe.sheetStyle}
+        className="studio-sheet-bottom flex max-h-[86dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-zinc-200 bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-zinc-300/90 sm:hidden" />
-        <div className="mb-3 flex items-center justify-between border-b border-zinc-100 pb-2.5">
-          <div>
-            <h3 className="text-sm font-extrabold text-zinc-900">
-              {isZh ? '画布尺寸、拼豆品牌与豆库' : 'Canvas Size, Brand & Bead Stash'}
-            </h3>
-            <p className="text-[11px] text-zinc-500">
-              {isZh ? '修改品牌自动按 CIEDE2000 精准换算色号' : 'Switching brands remaps all beads via CIEDE2000'}
-            </p>
+        <div
+          {...swipe.handleProps}
+          className="touch-none select-none cursor-grab border-b border-zinc-100 px-4 pt-2.5 pb-2.5 active:cursor-grabbing sm:cursor-auto sm:px-5 sm:pt-5 sm:pb-3"
+        >
+          <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-extrabold text-zinc-900">
+                {isZh ? '画布尺寸、拼豆品牌与豆库' : 'Canvas Size, Brand & Bead Stash'}
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                {isZh ? '修改品牌自动按 CIEDE2000 精准换算色号' : 'Switching brands remaps all beads via CIEDE2000'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isZh ? '关闭' : 'Close'}
+              className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 active:scale-95"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isZh ? '关闭' : 'Close'}
-            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pt-3 sm:px-5 sm:pt-3.5">
           {/* Pattern Name */}
           <div>
             <label className="text-[11px] font-bold text-zinc-500 uppercase">

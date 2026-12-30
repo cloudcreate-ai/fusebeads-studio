@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAnimatedPresence } from './useAnimatedPresence';
+import { useSwipeDownToDismiss } from './useSwipeDownToDismiss';
 import { Camera, Check, Crop, RotateCcw, RotateCw, Sparkles, Upload, X } from 'lucide-react';
 import {
   reconstructBeadPhoto,
@@ -243,6 +244,7 @@ export default function BeadPhotoImporter({
   }, [result]);
 
   const presence = useAnimatedPresence(open, 240);
+  const swipe = useSwipeDownToDismiss({ open, onClose, maxViewportWidth: 640 });
   if (!presence.mounted) return null;
 
   const getRelPoint = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -292,6 +294,7 @@ export default function BeadPhotoImporter({
   return (
     <div
       data-state={presence.state}
+      style={swipe.backdropStyle}
       className="studio-backdrop fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -302,33 +305,40 @@ export default function BeadPhotoImporter({
     >
       <div
         data-state={presence.state}
+        style={swipe.sheetStyle}
         className="studio-sheet-bottom flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-zinc-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl sm:pb-0"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3.5 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-              <Camera className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-extrabold text-zinc-900 sm:text-base">
-                {isZh ? '实物成品转拼豆图纸（Beta）' : 'Finished Bead Photo → Pattern (Beta)'}
-              </h2>
-              <p className="text-[11px] text-zinc-500">
-                {isZh
-                  ? '自动纠偏倾角、识别真实豆距与白平衡 · 100% 浏览器本地运算'
-                  : 'Auto deskew, bead-grid pitch lock & white balance · 100% local'}
-              </p>
+        {/* Header (swipe down on mobile to dismiss) */}
+        <div
+          {...swipe.handleProps}
+          className="touch-none select-none cursor-grab border-b border-zinc-100 px-5 pt-2.5 pb-3 active:cursor-grabbing sm:cursor-auto sm:px-6 sm:py-3.5"
+        >
+          <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <Camera className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold text-zinc-900 sm:text-base">
+                  {isZh ? '实物成品转拼豆图纸（Beta）' : 'Finished Bead Photo → Pattern (Beta)'}
+                </h2>
+                <p className="text-[11px] text-zinc-500">
+                  {isZh
+                    ? '自动纠偏倾角、识别真实豆距与白平衡 · 100% 浏览器本地运算'
+                    : 'Auto deskew, bead-grid pitch lock & white balance · 100% local'}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isZh ? '关闭' : 'Close'}
+              className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-800 active:scale-95"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isZh ? '关闭' : 'Close'}
-            className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* Body */}
