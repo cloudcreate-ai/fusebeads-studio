@@ -3,6 +3,7 @@ import {
   BRAND_IDS,
   getClearBead,
   getFilteredColors,
+  getMixedBrandColors,
   getPalette,
   PALETTE_LIST,
 } from '../palettes';
@@ -54,5 +55,16 @@ describe('palettes integrity', () => {
 
     const stash = getFilteredColors('perler', 'stash', undefined, new Set(['P01', 'P02']));
     expect(stash.map((c) => c.code)).toEqual(['P01', 'P02']);
+  });
+
+  it('merges multi-brand palettes cleanly without duplicate codes', () => {
+    const mixed = getMixedBrandColors('perler', ['artkal'], 'full', undefined, undefined, true);
+    const perlerOpaque = getFilteredColors('perler', 'full', undefined, undefined, true);
+    const artkalOpaque = getFilteredColors('artkal', 'full', undefined, undefined, true);
+    expect(mixed.length).toBeGreaterThan(perlerOpaque.length);
+    expect(mixed.length).toBeLessThanOrEqual(perlerOpaque.length + artkalOpaque.length);
+    expect(mixed.some((c) => c.brandId === 'perler')).toBe(true);
+    expect(mixed.some((c) => c.brandId === 'artkal')).toBe(true);
+    expect(new Set(mixed.map((c) => c.code)).size).toBe(mixed.length);
   });
 });

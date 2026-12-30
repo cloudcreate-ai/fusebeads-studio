@@ -10,6 +10,7 @@ export interface ExportPngOptions {
   width: number;
   height: number;
   brand: BrandId;
+  mixBrands?: BrandId[];
   cells: Array<BeadColor | null>;
   renderMode: BeadRenderMode;
   showCodes: boolean;
@@ -17,12 +18,13 @@ export interface ExportPngOptions {
   locale: Locale;
 }
 
-export async function exportPatternPng(options: ExportPngOptions): Promise<boolean> {
+export function renderPatternPngCanvas(options: ExportPngOptions): HTMLCanvasElement | null {
   const {
     title,
     width,
     height,
     brand,
+    mixBrands = [],
     cells,
     renderMode,
     showCodes,
@@ -30,6 +32,17 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
     locale,
   } = options;
   const palette = getPalette(brand);
+  const usedBrands = Array.from(
+    new Set([
+      brand,
+      ...mixBrands.filter((b) => b !== brand),
+      ...cells.map((c) => c?.brandId).filter((b): b is BrandId => Boolean(b)),
+    ])
+  );
+  const brandLabel =
+    usedBrands.length > 1
+      ? usedBrands.map((b) => b.toUpperCase()).join(' + ')
+      : palette.name[locale];
   const { totalBeads, bom } = computeBomFromCells(cells);
   const stats = computeGridStats(width, height, totalBeads);
 
@@ -52,7 +65,7 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
   canvas.width = canvasW;
   canvas.height = canvasH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvasW, canvasH);
@@ -65,8 +78,8 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
   ctx.font = '500 14px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
   const metaText =
     locale === 'zh'
-      ? `${width} × ${height} 格  ·  ${totalBeads} 颗豆  ·  ${palette.name.zh}  ·  2.6mm: ${stats.sizeCmMini.width}×${stats.sizeCmMini.height}cm  ·  5mm: ${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}cm`
-      : `${width} × ${height} grid  ·  ${totalBeads} beads  ·  ${palette.name.en}  ·  Mini 2.6mm: ${stats.sizeCmMini.width}×${stats.sizeCmMini.height}cm  ·  Midi 5mm: ${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}cm`;
+      ? `${width} × ${height} 格  ·  ${totalBeads} 颗豆  ·  ${brandLabel}  ·  2.6mm: ${stats.sizeCmMini.width}×${stats.sizeCmMini.height}cm  ·  5mm: ${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}cm`
+      : `${width} × ${height} grid  ·  ${totalBeads} beads  ·  ${brandLabel}  ·  Mini 2.6mm: ${stats.sizeCmMini.width}×${stats.sizeCmMini.height}cm  ·  Midi 5mm: ${stats.sizeCmMidi.width}×${stats.sizeCmMidi.height}cm`;
   ctx.fillText(metaText, padX, 72);
 
   const originX = Math.floor((canvasW - (gridW + rulerSize)) / 2) + rulerSize;
@@ -195,6 +208,20 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
   ctx.textAlign = 'right';
   ctx.fillText('Generated with FuseBeads Studio · fusebeads.io', canvasW - padX, canvasH - 18);
 
+  return canvas;
+}
+
+export function renderPatternPngDataUrl(options: ExportPngOptions): string | null {
+  const canvas = renderPatternPngCanvas(options);
+  if (!canvas) return null;
+  return canvas.toDataURL('image/png');
+}
+
+export async function exportPatternPng(options: ExportPngOptions): Promise<boolean> {
+  const canvas = renderPatternPngCanvas(options);
+  if (!canvas) return false;
+
+  const { title, brand, renderMode, locale } = options;
   const safeName = (title || 'fusebeads-pattern')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
@@ -215,4 +242,56 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
     extensions: ['png'],
     locale,
   });
+}
+
+export async function shareOrSavePatternPng(
+  options: ExportPngOptions
+): Promise<'shared' | 'saved' | 'failed'> {
+  const canvas = renderPatternPngCanvas(options);
+  if (!canvas) return 'failed';
+
+  const { title, brand, renderMode, locale } = options;
+  const safeName = (title || 'fusebeads-pattern')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
+    .replace(/^-|-$/g, '');
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.png`;
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png')
+  );
+  if (!blob) return 'failed';
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof File !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function'
+  ) {
+    try {
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: title || 'FuseBeads Pattern',
+        });
+        return 'shared';
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        return 'shared';
+      }
+    }
+  }
+
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const ok = await saveExportFile({
+    filename,
+    bytes,
+    mimeType: 'image/png',
+    filterName: 'PNG Image',
+    extensions: ['png'],
+    locale,
+  });
+  return ok ? 'saved' : 'failed';
 }

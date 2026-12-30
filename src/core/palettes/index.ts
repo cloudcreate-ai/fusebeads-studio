@@ -9,6 +9,7 @@ export type SetFilter = 'full' | 'kit-48' | 'starter-24' | 'stash';
 
 export interface BeadColor {
   code: string;
+  brandId?: BrandId;
   hex: string;
   name: { en: string; zh: string };
   sets: string[];
@@ -43,6 +44,7 @@ interface RawPalette {
 function hydratePalette(raw: RawPalette): BeadPalette {
   const colors: BeadColor[] = raw.colors.map((c) => ({
     code: c.code,
+    brandId: raw.id,
     hex: c.hex.toUpperCase(),
     name: c.name,
     sets: c.sets ?? ['full'],
@@ -106,4 +108,40 @@ export function getFilteredColors(
   });
   if (filtered.length > 0) return filtered;
   return excludeClear ? palette.colors.filter((c) => !c.isClear) : palette.colors;
+}
+
+/**
+ * Combines the primary brand palette with zero or more secondary brands for multi-brand mixing
+ * (e.g., Perler + Artkal to bridge mid-tone gaps via CIEDE2000).
+ */
+export function getMixedBrandColors(
+  primaryBrand: BrandId,
+  extraBrands: BrandId[] = [],
+  setFilter: SetFilter = 'full',
+  excludedCodes?: Set<string>,
+  ownedCodes?: Set<string>,
+  excludeClear = false
+): BeadColor[] {
+  const primary = getFilteredColors(
+    primaryBrand,
+    setFilter,
+    excludedCodes,
+    ownedCodes,
+    excludeClear
+  );
+  if (!extraBrands || extraBrands.length === 0) return primary;
+
+  const seenCodes = new Set(primary.map((c) => c.code));
+  const combined = primary.slice();
+
+  for (const extra of extraBrands) {
+    if (extra === primaryBrand) continue;
+    const secondary = getFilteredColors(extra, 'full', excludedCodes, undefined, excludeClear);
+    for (const c of secondary) {
+      if (seenCodes.has(c.code)) continue;
+      seenCodes.add(c.code);
+      combined.push(c);
+    }
+  }
+  return combined;
 }

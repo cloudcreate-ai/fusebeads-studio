@@ -30,6 +30,8 @@ export interface StudioSettingsPopoverProps {
   onTitleChange: (next: string) => void;
   brand: BrandId;
   onBrandChange: (next: BrandId) => void;
+  mixBrands: BrandId[];
+  onToggleMixBrand: (extra: BrandId) => void;
   setFilter: SetFilter;
   onSetFilterChange: (next: SetFilter) => void;
   fullBrandColors: BeadColor[];
@@ -63,6 +65,8 @@ export default function StudioSettingsPopover({
   onTitleChange,
   brand,
   onBrandChange,
+  mixBrands,
+  onToggleMixBrand,
   setFilter,
   onSetFilterChange,
   fullBrandColors,
@@ -177,6 +181,48 @@ export default function StudioSettingsPopover({
                         : 'Perler 5mm'}
                 </button>
               ))}
+            </div>
+
+            {/* Multi-Brand Mixing (e.g. Perler + Artkal) */}
+            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-2">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="font-bold text-zinc-700">
+                  {isZh ? '多品牌混拼（可选补充色卡）' : 'Mix Extra Brands (Optional)'}
+                </span>
+                {mixBrands.length > 0 && (
+                  <span className="font-mono font-bold text-rose-600">
+                    +{mixBrands.length}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {PALETTE_LIST.filter((p) => p.id !== brand).map((p) => {
+                  const active = mixBrands.includes(p.id);
+                  const shortName =
+                    p.id === 'mard'
+                      ? 'MARD'
+                      : p.id === 'artkal'
+                        ? 'Artkal'
+                        : p.id === 'hama'
+                          ? 'Hama'
+                          : 'Perler';
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onToggleMixBrand(p.id)}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                        active
+                          ? 'border-rose-500 bg-rose-50 text-rose-700'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {shortName}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 pt-0.5">

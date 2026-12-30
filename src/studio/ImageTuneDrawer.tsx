@@ -13,6 +13,9 @@ export interface ImageTuneDrawerProps {
   bgTolerance: number;
   dither: boolean;
   denoise: boolean;
+  pixelExact: boolean;
+  sourceWidth: number;
+  sourceHeight: number;
   isPickingBg: boolean;
   onBrightness: (v: number) => void;
   onContrast: (v: number) => void;
@@ -23,6 +26,7 @@ export interface ImageTuneDrawerProps {
   onBgTolerance: (v: number) => void;
   onDither: (v: boolean) => void;
   onDenoise: (v: boolean) => void;
+  onTogglePixelExact: (v: boolean) => void;
   onPickBgColor: () => void;
   onReset: () => void;
   onCommitAndClose: () => void;
@@ -39,6 +43,9 @@ export default function ImageTuneDrawer({
   bgTolerance,
   dither,
   denoise,
+  pixelExact,
+  sourceWidth,
+  sourceHeight,
   isPickingBg,
   onBrightness,
   onContrast,
@@ -49,6 +56,7 @@ export default function ImageTuneDrawer({
   onBgTolerance,
   onDither,
   onDenoise,
+  onTogglePixelExact,
   onPickBgColor,
   onReset,
   onCommitAndClose,
@@ -149,6 +157,21 @@ export default function ImageTuneDrawer({
             />
           </div>
           <div className="space-y-1.5 text-[11px] font-semibold text-zinc-700">
+            {sourceWidth <= 104 && sourceHeight <= 104 && sourceWidth >= 6 && sourceHeight >= 6 && (
+              <label className="flex cursor-pointer items-center justify-between rounded-lg bg-teal-50 px-2 py-1 text-teal-900">
+                <span>
+                  {isZh
+                    ? `1:1 原像素无损 (${sourceWidth}×${sourceHeight})`
+                    : `1:1 Sprite Mode (${sourceWidth}×${sourceHeight})`}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={pixelExact}
+                  onChange={(e) => onTogglePixelExact(e.target.checked)}
+                  className="accent-teal-600"
+                />
+              </label>
+            )}
             <label className="flex cursor-pointer items-center justify-between">
               <span>{isZh ? '抖动渐变 (Dither)' : 'Floyd-Steinberg Dither'}</span>
               <input
@@ -163,8 +186,9 @@ export default function ImageTuneDrawer({
               <input
                 type="checkbox"
                 checked={denoise}
+                disabled={pixelExact}
                 onChange={(e) => onDenoise(e.target.checked)}
-                className="accent-zinc-900"
+                className="accent-zinc-900 disabled:opacity-40"
               />
             </label>
           </div>

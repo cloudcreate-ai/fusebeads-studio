@@ -33,6 +33,7 @@ import {
   Redo2,
   Replace,
   Ruler,
+  Share2,
   ShieldPlus,
   SlidersHorizontal,
   Sparkles,
@@ -47,6 +48,7 @@ import {
 import {
   getClearBead,
   getFilteredColors,
+  getMixedBrandColors,
   getPalette,
   type BeadColor,
   type BrandId,
@@ -68,7 +70,11 @@ import {
   computePlayStats,
   getColorIndicesInSlice,
 } from '../core/play-mode';
-import { exportPatternPng } from '../core/export-png';
+import {
+  exportPatternPng,
+  renderPatternPngDataUrl,
+  shareOrSavePatternPng,
+} from '../core/export-png';
 import { exportPatternSvg } from '../core/export-svg';
 import { exportTrueScalePdf } from '../core/export-pdf';
 import { emitStudioToast, saveExportFile } from '../core/save-file';
@@ -141,6 +147,7 @@ export default function BeadStudio({
   // Core studio state
   const [title, setTitle] = useState(isZh ? '我的拼豆图纸' : 'My Fuse Bead Pattern');
   const [brand, setBrand] = useState<BrandId>('perler');
+  const [mixBrands, setMixBrands] = useState<BrandId[]>([]);
   const [setFilter, setSetFilter] = useState<SetFilter>('full');
   const [width, setWidth] = useState(29);
   const [height, setHeight] = useState(29);
@@ -162,6 +169,7 @@ export default function BeadStudio({
   const [maxColors, setMaxColors] = useState(16);
   const [dither, setDither] = useState(false);
   const [denoise, setDenoise] = useState(true);
+  const [pixelExact, setPixelExact] = useState(false);
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(0);
   const [saturation, setSaturation] = useState(0);
@@ -213,7 +221,9 @@ export default function BeadStudio({
   // Export & DnD state
   const [pdfSize, setPdfSize] = useState<2.6 | 5>(5);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [mobileSavePreviewUrl, setMobileSavePreviewUrl] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const playTrackedRef = useRef(false);
 
   // Undo / Redo history
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
@@ -282,11 +292,13 @@ export default function BeadStudio({
   const fullBrandColors = useMemo(() => getPalette(brand).colors, [brand]);
 
   const availableColors = useMemo(
-    () => getFilteredColors(brand, setFilter, undefined, ownedCodes),
-    [brand, setFilter, ownedCodes]
+    () => getMixedBrandColors(brand, mixBrands, setFilter, undefined, ownedCodes),
+    [brand, mixBrands, setFilter, ownedCodes]
   );
 
   const activeColor = useMemo(() => {
+    const inMixed = availableColors.find((c) => c.code === activeColorCode);
+    if (inMixed) return inMixed;
     const palette = getPalette(brand);
     return palette.colorMap[activeColorCode] ?? availableColors[0] ?? palette.colors[0];
   }, [brand, activeColorCode, availableColors]);
@@ -415,19 +427,39 @@ export default function BeadStudio({
     []
   );
 
-  // Load initial pattern from URL query (?pattern=slug&brand=mard) or default sample
+  // Load initial pattern from URL query (?pattern=slug&brand=mard OR ?w=45&h=38&brand=mard) or default sample
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const slug = params.get('pattern') || defaultPatternSlug;
+    const slug = params.get('pattern');
     const qBrand = params.get('brand') as BrandId | null;
     const targetBrand: BrandId =
       qBrand && ['perler', 'artkal', 'hama', 'mard'].includes(qBrand)
         ? qBrand
         : 'perler';
 
+    const qW = Number(params.get('w'));
+    const qH = Number(params.get('h'));
+    if (!slug && Number.isFinite(qW) && Number.isFinite(qH) && qW >= 6 && qH >= 6) {
+      const clampedW = Math.max(6, Math.min(104, Math.round(qW)));
+      const clampedH = Math.max(6, Math.min(104, Math.round(qH)));
+      setBrand(targetBrand);
+      setPdfSize(targetBrand === 'mard' ? 2.6 : 5);
+      setBoardSplit(targetBrand === 'mard' ? 52 : 29);
+      setWidth(clampedW);
+      setHeight(clampedH);
+      setCells(new Array(clampedW * clampedH).fill(null));
+      setTitle(
+        isZh
+          ? `${clampedW}×${clampedH} 自定义拼豆画布`
+          : `${clampedW}×${clampedH} Custom Bead Canvas`
+      );
+      return;
+    }
+
+    const effectiveSlug = slug || defaultPatternSlug;
     const chosen =
-      (slug ? libraryPatterns.find((p) => p.slug === slug) : libraryPatterns[0]) ??
+      (effectiveSlug ? libraryPatterns.find((p) => p.slug === effectiveSlug) : libraryPatterns[0]) ??
       null;
 
     if (chosen) {
@@ -450,11 +482,13 @@ export default function BeadStudio({
       targetWidth: width,
       targetHeight: height,
       brand,
+      mixBrands,
       setFilter,
       ownedCodes,
       maxColors,
       dither,
       denoise,
+      pixelExact,
       brightness,
       contrast,
       saturation,
@@ -470,11 +504,13 @@ export default function BeadStudio({
     width,
     height,
     brand,
+    mixBrands,
     setFilter,
     ownedCodes,
     maxColors,
     dither,
     denoise,
+    pixelExact,
     brightness,
     contrast,
     saturation,
@@ -486,6 +522,8 @@ export default function BeadStudio({
   const applyLoadedImage = useCallback(
     (img: HTMLImageElement, fileTitle: string) => {
       const aspect = img.width / Math.max(1, img.height);
+      const isNativeSprite =
+        img.width >= 6 && img.width <= 64 && img.height >= 6 && img.height <= 64;
       setImageAspect(aspect);
       setSourceImage(img);
       setReferenceImage(img);
@@ -497,24 +535,43 @@ export default function BeadStudio({
       setUrlError(null);
       setWorkspaceMode('edit');
       setRenderMode('grid');
+      setPixelExact(isNativeSprite);
 
-      const base = 29;
-      if (aspect >= 1) {
-        const w = Math.min(58, Math.max(14, base));
-        const h = Math.max(8, Math.round(w / aspect));
-        setWidth(w);
-        setHeight(h);
+      if (isNativeSprite) {
+        setWidth(img.width);
+        setHeight(img.height);
+        setDither(false);
+        setDenoise(false);
+        setMaxColors(0);
+        emitStudioToast(
+          isZh
+            ? `检测到 ${img.width}×${img.height} 原像素图，已自动开启 1:1 无损转色号模式`
+            : `Detected ${img.width}×${img.height} pixel sprite — enabled 1:1 lossless mode`,
+          'info'
+        );
       } else {
-        const h = Math.min(58, Math.max(14, base));
-        const w = Math.max(8, Math.round(h * aspect));
-        setWidth(w);
-        setHeight(h);
+        const base = 29;
+        if (aspect >= 1) {
+          const w = Math.min(58, Math.max(14, base));
+          const h = Math.max(8, Math.round(w / aspect));
+          setWidth(w);
+          setHeight(h);
+        } else {
+          const h = Math.min(58, Math.max(14, base));
+          const w = Math.max(8, Math.round(h * aspect));
+          setWidth(w);
+          setHeight(h);
+        }
       }
       setUndoStack([]);
       setRedoStack([]);
-      onTrackEvent?.('upload_image', { brand, locale });
+      onTrackEvent?.('upload_image', {
+        brand,
+        locale,
+        sprite_mode: isNativeSprite,
+      });
     },
-    [brand, locale, onTrackEvent]
+    [brand, locale, isZh, onTrackEvent]
   );
 
   const loadImageFile = useCallback(
@@ -654,11 +711,14 @@ export default function BeadStudio({
   // Switch brand while preserving hand-drawn / forked canvas via CIEDE2000 remap
   const handleBrandChange = (nextBrand: BrandId) => {
     if (nextBrand === brand) return;
-    const nextColors = getFilteredColors(
+    const nextMix = mixBrands.filter((b) => b !== nextBrand);
+    const nextColors = getMixedBrandColors(
       nextBrand,
+      nextMix,
       setFilter === 'stash' ? 'full' : setFilter
     );
     setBrand(nextBrand);
+    setMixBrands(nextMix);
     if (setFilter === 'stash') setSetFilter('full');
     if (nextBrand === 'mard') {
       setPdfSize(2.6);
@@ -683,6 +743,45 @@ export default function BeadStudio({
     const closestBrush = findClosestBead(activeColor.lab, nextPalette.colors);
     setActiveColorCode(closestBrush.code);
     setSpotlightCode(null);
+    onTrackEvent?.('switch_brand', {
+      brand: nextBrand,
+      mixed_count: nextMix.length,
+    });
+  };
+
+  const handleToggleMixBrand = (extraBrand: BrandId) => {
+    if (extraBrand === brand) return;
+    const exists = mixBrands.includes(extraBrand);
+    const nextMix = exists
+      ? mixBrands.filter((b) => b !== extraBrand)
+      : [...mixBrands, extraBrand];
+    setMixBrands(nextMix);
+    onTrackEvent?.('toggle_mix_brand', {
+      primary: brand,
+      extra: extraBrand,
+      enabled: !exists,
+    });
+    emitStudioToast(
+      !exists
+        ? isZh
+          ? `已开启多品牌混拼：${brandShortLabel(brand)} + ${brandShortLabel(extraBrand)}`
+          : `Multi-brand mix enabled: ${brandShortLabel(brand)} + ${brandShortLabel(extraBrand)}`
+        : isZh
+          ? `已取消混拼 ${brandShortLabel(extraBrand)}`
+          : `Removed ${brandShortLabel(extraBrand)} from mix`,
+      'info'
+    );
+  };
+
+  const handleTogglePixelExact = (enabled: boolean) => {
+    setPixelExact(enabled);
+    if (enabled && sourceImage && sourceImage.width <= 104 && sourceImage.height <= 104) {
+      setWidth(sourceImage.width);
+      setHeight(sourceImage.height);
+      setDither(false);
+      setDenoise(false);
+    }
+    onTrackEvent?.('toggle_pixel_exact', { enabled });
   };
 
   const handleLoadLibraryPattern = (p: FuseBeadPattern) => {
@@ -1130,6 +1229,10 @@ export default function BeadStudio({
       if (target) next.add(idx);
       else next.delete(idx);
       persistCheckedCells(next);
+      if (target && !playTrackedRef.current) {
+        playTrackedRef.current = true;
+        onTrackEvent?.('play_first_check', { brand, total_beads: totalBeads });
+      }
       return;
     }
 
@@ -1342,6 +1445,52 @@ export default function BeadStudio({
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleOpenMobileSaveCard = () => {
+    const url = renderPatternPngDataUrl({
+      title,
+      width,
+      height,
+      brand,
+      mixBrands,
+      cells,
+      renderMode,
+      showCodes,
+      boardSplit,
+      locale,
+    });
+    if (url) {
+      setMobileSavePreviewUrl(url);
+      onTrackEvent?.('quick_save_mobile_png', {
+        brand,
+        render_mode: renderMode,
+        beads: totalBeads,
+      });
+    }
+  };
+
+  const handleShareOrSaveMobilePng = async () => {
+    const res = await shareOrSavePatternPng({
+      title,
+      width,
+      height,
+      brand,
+      mixBrands,
+      cells,
+      renderMode,
+      showCodes,
+      boardSplit,
+      locale,
+    });
+    if (res !== 'failed') {
+      onTrackEvent?.('export_pattern', {
+        source: 'studio_mobile_card',
+        format: 'png',
+        brand,
+        render_mode: renderMode,
+      });
+    }
   };
 
   const handleExportPdf = async () => {
@@ -1791,6 +1940,7 @@ export default function BeadStudio({
                       onClick={() => {
                         setShowImportMenu(false);
                         setShowBeadPhotoModal(true);
+                        onTrackEvent?.('open_bead_photo_modal', { source: 'import_menu' });
                       }}
                       className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-rose-700 hover:bg-rose-50"
                     >
@@ -1899,7 +2049,10 @@ export default function BeadStudio({
           {/* Direct 1-click Bead Photo Button (flagship differentiator!) */}
           <button
             type="button"
-            onClick={() => setShowBeadPhotoModal(true)}
+            onClick={() => {
+              setShowBeadPhotoModal(true);
+              onTrackEvent?.('open_bead_photo_modal', { source: 'topbar' });
+            }}
             title={
               isZh
                 ? '上传拼豆成品实拍图，自动识别豆距反推精确图纸'
@@ -1925,7 +2078,10 @@ export default function BeadStudio({
               {width}×{height}
             </span>
             <span className="text-zinc-300">·</span>
-            <span className="truncate">{brandShortLabel(brand)}</span>
+            <span className="truncate">
+              {brandShortLabel(brand)}
+              {mixBrands.length > 0 ? `+${mixBrands.length}` : ''}
+            </span>
             <ChevronDown className="h-3 w-3 shrink-0 text-zinc-400" />
           </button>
         </div>
@@ -1981,21 +2137,34 @@ export default function BeadStudio({
           </button>
         </div>
 
-        {/* Right: Export Dropdown + Fullscreen Focus + Panel Toggle */}
+        {/* Right: Quick Mobile Save + Export Dropdown + Fullscreen Focus + Panel Toggle */}
         <div className="order-2 flex items-center gap-1.5 md:order-3">
+          {/* 1-Click Mobile Blueprint Card Save (visible on small phones so saving never hides in a menu) */}
+          <button
+            type="button"
+            onClick={handleOpenMobileSaveCard}
+            title={isZh ? '一键生成手机相册高清图纸图' : 'Save HD blueprint image to phone'}
+            className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-rose-700 sm:hidden"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>{isZh ? '存图' : 'Save'}</span>
+          </button>
+
           {/* Export Dropdown */}
           <div className="relative">
             <button
               type="button"
               onClick={() => {
-                setShowExportMenu((v) => !v);
+                const next = !showExportMenu;
+                setShowExportMenu(next);
                 setShowImportMenu(false);
                 setShowMoreToolsMenu(false);
+                if (next) onTrackEvent?.('open_export_menu', { brand, beads: totalBeads });
               }}
               className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100"
             >
               <Download className="h-3.5 w-3.5 text-rose-600" />
-              <span>{isZh ? '导出' : 'Export'}</span>
+              <span className="hidden sm:inline">{isZh ? '导出' : 'Export'}</span>
               <ChevronDown className="h-3 w-3 text-zinc-400" />
             </button>
 
@@ -2005,8 +2174,20 @@ export default function BeadStudio({
                   className="fixed inset-0 z-30"
                   onClick={() => setShowExportMenu(false)}
                 />
-                <div className="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl">
+                <div className="absolute top-full right-0 z-40 mt-1.5 w-64 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl">
                   <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        handleOpenMobileSaveCard();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Share2 className="h-4 w-4 text-rose-600" />
+                      {isZh ? '生成相册高清长图 / 分享' : 'Save to Photos / Share Image'}
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -2015,6 +2196,7 @@ export default function BeadStudio({
                           width,
                           height,
                           brand,
+                          mixBrands,
                           cells,
                           renderMode,
                           showCodes,
@@ -2210,6 +2392,9 @@ export default function BeadStudio({
             bgTolerance={bgTolerance}
             dither={dither}
             denoise={denoise}
+            pixelExact={pixelExact}
+            sourceWidth={sourceImage.width}
+            sourceHeight={sourceImage.height}
             isPickingBg={tool === 'pick-bg'}
             onBrightness={setBrightness}
             onContrast={setContrast}
@@ -2220,6 +2405,7 @@ export default function BeadStudio({
             onBgTolerance={setBgTolerance}
             onDither={setDither}
             onDenoise={setDenoise}
+            onTogglePixelExact={handleTogglePixelExact}
             onPickBgColor={() => setTool('pick-bg')}
             onReset={() => {
               setBrightness(0);
@@ -2230,6 +2416,7 @@ export default function BeadStudio({
               setBgTolerance(28);
               setDither(false);
               setDenoise(true);
+              setPixelExact(false);
             }}
             onCommitAndClose={() => setSourceImage(null)}
           />
@@ -2972,6 +3159,8 @@ export default function BeadStudio({
         onTitleChange={setTitle}
         brand={brand}
         onBrandChange={handleBrandChange}
+        mixBrands={mixBrands}
+        onToggleMixBrand={handleToggleMixBrand}
         setFilter={setFilter}
         onSetFilterChange={setSetFilter}
         fullBrandColors={fullBrandColors}
@@ -3045,6 +3234,87 @@ export default function BeadStudio({
           );
         }}
       />
+      {/* ==================== MOBILE / QUICK-SAVE HD BLUEPRINT CARD MODAL ==================== */}
+      {mobileSavePreviewUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          onClick={() => setMobileSavePreviewUrl(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isZh ? '保存高清图纸图' : 'Save HD Blueprint Image'}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-zinc-900">
+                  {isZh ? '高清图纸汇总图（含色号与清单）' : 'HD Blueprint & Bead List Card'}
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  {isZh
+                    ? '点下方按钮一键分享/存入相册，或直接长按图片保存'
+                    : 'Tap Share / Save to Photos below, or long-press the image'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileSavePreviewUrl(null)}
+                aria-label={isZh ? '关闭' : 'Close'}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="studio-scroll flex-1 overflow-auto bg-zinc-100 p-3">
+              <img
+                src={mobileSavePreviewUrl}
+                alt={title}
+                className="mx-auto w-full rounded-xl border border-zinc-200 bg-white shadow-xs"
+              />
+            </div>
+            <div className="flex items-center gap-2 border-t border-zinc-100 bg-white px-4 py-3">
+              <button
+                type="button"
+                onClick={() => void handleShareOrSaveMobilePng()}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700"
+              >
+                <Share2 className="h-4 w-4" />
+                {isZh ? '一键保存 / 分享到相册' : 'Save to Photos / Share'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  exportPatternPng({
+                    title,
+                    width,
+                    height,
+                    brand,
+                    mixBrands,
+                    cells,
+                    renderMode,
+                    showCodes,
+                    boardSplit,
+                    locale,
+                  });
+                  onTrackEvent?.('export_pattern', {
+                    source: 'studio_mobile_modal_dl',
+                    format: 'png',
+                    brand,
+                    render_mode: renderMode,
+                  });
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+              >
+                <Download className="h-4 w-4" />
+                PNG
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ExportToast />
     </div>
   );

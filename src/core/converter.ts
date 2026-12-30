@@ -1,4 +1,4 @@
-import { getFilteredColors, type BeadColor, type BrandId, type SetFilter } from './palettes';
+import { getMixedBrandColors, type BeadColor, type BrandId, type SetFilter } from './palettes';
 import { deltaE2000, findClosestBeadFromRgb, hexToRgb } from './color';
 
 export type BgRemovalMode = 'off' | 'white' | 'custom';
@@ -7,12 +7,16 @@ export interface ConvertOptions {
   targetWidth: number;
   targetHeight: number;
   brand: BrandId;
+  /** Optional extra brands mixed into CIEDE2000 matching (e.g. Perler + Artkal) */
+  mixBrands?: BrandId[];
   setFilter: SetFilter;
   excludedCodes?: Set<string>;
   ownedCodes?: Set<string>;
   maxColors: number; // 0 = unlimited
   dither: boolean;
   denoise: boolean;
+  /** Nearest-neighbor 1:1 sprite mode: disables smoothing & speck denoising for pixel art */
+  pixelExact?: boolean;
   brightness: number; // -50 .. +50
   contrast: number; // -50 .. +50
   saturation: number; // -50 .. +50
@@ -36,8 +40,9 @@ export function convertImageToBeads(
   const h = Math.max(4, Math.min(116, Math.round(options.targetHeight)));
 
   // Exclude translucent Clear beads from automatic opaque photo color matching
-  const paletteColors = getFilteredColors(
+  const paletteColors = getMixedBrandColors(
     options.brand,
+    options.mixBrands,
     options.setFilter,
     options.excludedCodes,
     options.ownedCodes,
@@ -53,8 +58,12 @@ export function convertImageToBeads(
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return new Array(w * h).fill(null);
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  if (options.pixelExact) {
+    ctx.imageSmoothingEnabled = false;
+  } else {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(image, 0, 0, w, h);
 
@@ -151,7 +160,7 @@ export function convertImageToBeads(
     consolidateColors(cells, options.maxColors);
   }
 
-  if (options.denoise) {
+  if (options.denoise && !options.pixelExact) {
     denoiseIsolatedBeads(cells, w, h);
   }
 
