@@ -34,7 +34,6 @@ import {
   Redo2,
   Replace,
   Ruler,
-  Share2,
   ShieldPlus,
   SlidersHorizontal,
   Sparkles,
@@ -2161,35 +2160,29 @@ export default function BeadStudio({
           </button>
         </div>
 
-        {/* Right: Quick Mobile Save + Export Dropdown + Fullscreen Focus + Panel Toggle */}
+        {/* Right: Single Unified Export + Prominent Fullscreen + Panel Toggle */}
         <div className="order-2 flex shrink-0 items-center gap-1 sm:gap-1.5 md:order-3">
-          {/* 1-Click Mobile Blueprint Card Save (visible on small phones so saving never hides in a menu) */}
-          <button
-            type="button"
-            onClick={handleOpenMobileSaveCard}
-            title={isZh ? '一键生成手机相册高清图纸图' : 'Save HD blueprint image to phone'}
-            className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-rose-700 sm:hidden"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            <span>{isZh ? '存图' : 'Save'}</span>
-          </button>
-
-          {/* Export Dropdown */}
+          {/* Unified Export Button (Mobile → HD Blueprint Sheet; Tablet/Desktop → Clean Format Menu) */}
           <div className="relative">
             <button
               type="button"
               onClick={() => {
-                const next = !showExportMenu;
-                setShowExportMenu(next);
                 setShowImportMenu(false);
                 setShowMoreToolsMenu(false);
+                if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                  onTrackEvent?.('open_export_menu', { brand, beads: totalBeads, mobile: true });
+                  handleOpenMobileSaveCard();
+                  return;
+                }
+                const next = !showExportMenu;
+                setShowExportMenu(next);
                 if (next) onTrackEvent?.('open_export_menu', { brand, beads: totalBeads });
               }}
-              aria-label={isZh ? '导出' : 'Export'}
-              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-1.5 py-1.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100 sm:px-2.5"
+              aria-label={isZh ? '导出图纸' : 'Export pattern'}
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2 py-1.5 text-[11px] font-bold text-zinc-900 transition hover:bg-zinc-100 sm:px-2.5 sm:text-xs"
             >
               <Download className="h-3.5 w-3.5 text-rose-600" />
-              <span className="hidden sm:inline">{isZh ? '导出' : 'Export'}</span>
+              <span>{isZh ? '导出' : 'Export'}</span>
               <ChevronDown className="hidden h-3 w-3 text-zinc-400 sm:inline" />
             </button>
 
@@ -2201,18 +2194,6 @@ export default function BeadStudio({
                 />
                 <div className="absolute top-full right-0 z-40 mt-1.5 w-64 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl">
                   <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportMenu(false);
-                        handleOpenMobileSaveCard();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                    >
-                      <Share2 className="h-4 w-4 text-rose-600" />
-                      {isZh ? '生成相册高清长图 / 分享' : 'Save to Photos / Share Image'}
-                    </button>
-
                     <button
                       type="button"
                       onClick={() => {
@@ -2238,7 +2219,7 @@ export default function BeadStudio({
                       }}
                       className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-zinc-900 hover:bg-zinc-100"
                     >
-                      <Download className="h-4 w-4 text-zinc-700" />
+                      <Download className="h-4 w-4 text-rose-600" />
                       {isZh ? '导出高清 PNG 图纸' : 'Export High-Res PNG'}
                     </button>
 
@@ -3292,28 +3273,28 @@ export default function BeadStudio({
           );
         }}
       />
-      {/* ==================== MOBILE / QUICK-SAVE HD BLUEPRINT CARD MODAL ==================== */}
+      {/* ==================== MOBILE EXPORT BOTTOM SHEET ==================== */}
       {mobileSavePreviewUrl && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={() => setMobileSavePreviewUrl(null)}
           role="dialog"
           aria-modal="true"
-          aria-label={isZh ? '保存高清图纸图' : 'Save HD Blueprint Image'}
+          aria-label={isZh ? '导出图纸' : 'Export Pattern'}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-zinc-900">
-                  {isZh ? '高清图纸汇总图（含色号与清单）' : 'HD Blueprint & Bead List Card'}
+                  {isZh ? '导出高清图纸' : 'Export Pattern'}
                 </h3>
                 <p className="text-[11px] text-zinc-500">
                   {isZh
-                    ? '点下方按钮一键分享/存入相册，或直接长按图片保存'
-                    : 'Tap Share / Save to Photos below, or long-press the image'}
+                    ? '长按下方预览图可直接存相册，或点按钮保存'
+                    : 'Long-press the preview to save to Photos, or tap below'}
                 </p>
               </div>
               <button
@@ -3332,42 +3313,84 @@ export default function BeadStudio({
                 className="mx-auto w-full rounded-xl border border-zinc-200 bg-white shadow-xs"
               />
             </div>
-            <div className="flex items-center gap-2 border-t border-zinc-100 bg-white px-4 py-3">
+            <div className="space-y-2.5 border-t border-zinc-100 bg-white px-4 py-3">
               <button
                 type="button"
                 onClick={() => void handleShareOrSaveMobilePng()}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700"
-              >
-                <Share2 className="h-4 w-4" />
-                {isZh ? '一键保存 / 分享到相册' : 'Save to Photos / Share'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  exportPatternPng({
-                    title,
-                    width,
-                    height,
-                    brand,
-                    mixBrands,
-                    cells,
-                    renderMode,
-                    showCodes,
-                    boardSplit,
-                    locale,
-                  });
-                  onTrackEvent?.('export_pattern', {
-                    source: 'studio_mobile_modal_dl',
-                    format: 'png',
-                    brand,
-                    render_mode: renderMode,
-                  });
-                }}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700"
               >
                 <Download className="h-4 w-4" />
-                PNG
+                {isZh ? '保存高清图片 (PNG)' : 'Save HD Image (PNG)'}
               </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={exportingPdf}
+                    onClick={() => void handleExportPdf()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
+                  >
+                    <FileDown className="h-3.5 w-3.5 text-rose-600" />
+                    {exportingPdf
+                      ? isZh
+                        ? '生成中...'
+                        : 'PDF...'
+                      : `1:1 PDF (${pdfSize}mm)`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfSize((s) => (s === 5 ? 2.6 : 5))}
+                    title={isZh ? '切换 2.6mm / 5mm 豆粒打印比例' : 'Toggle 2.6mm / 5mm PDF scale'}
+                    className="rounded-lg border border-zinc-200 px-2 py-1.5 font-mono text-[10px] font-bold text-zinc-500 hover:bg-zinc-100"
+                  >
+                    {isZh
+                      ? pdfSize === 5
+                        ? '切 2.6mm'
+                        : '切 5mm'
+                      : pdfSize === 5
+                        ? '2.6mm'
+                        : '5mm'}
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportPatternSvg({
+                        title,
+                        width,
+                        height,
+                        brand,
+                        cells,
+                        renderMode,
+                        showCodes,
+                        boardSplit,
+                        locale,
+                      });
+                      onTrackEvent?.('export_pattern', {
+                        source: 'studio_mobile_modal',
+                        format: 'svg',
+                        brand,
+                        render_mode: renderMode,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5 text-teal-600" />
+                    SVG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportProjectJson}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-bold text-zinc-700 hover:bg-zinc-100"
+                  >
+                    <FileJson className="h-3.5 w-3.5 text-zinc-500" />
+                    {isZh ? '工程' : 'JSON'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
