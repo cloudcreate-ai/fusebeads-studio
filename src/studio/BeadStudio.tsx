@@ -124,6 +124,8 @@ export interface BeadStudioProps {
   libraryPatterns?: FuseBeadPattern[];
   /** Optional default pattern slug when embedded */
   defaultPatternSlug?: string;
+  /** Fill parent flex viewport edge-to-edge (ideal for native mobile/desktop apps) */
+  fillViewport?: boolean;
   /** Optional analytics callback (e.g. GA4 on fusebeads.io) */
   onTrackEvent?: StudioTrackEventFn;
 }
@@ -147,6 +149,7 @@ export default function BeadStudio({
   locale,
   libraryPatterns = [],
   defaultPatternSlug,
+  fillViewport = false,
   onTrackEvent,
 }: BeadStudioProps) {
   const isZh = locale === 'zh';
@@ -2494,7 +2497,9 @@ export default function BeadStudio({
       className={`flex flex-col overflow-hidden bg-white ${
         fullscreen
           ? 'studio-fs-enter fixed inset-0 z-50 h-[100dvh] rounded-none border-0 shadow-none pb-[env(safe-area-inset-bottom)]'
-          : 'relative rounded-xl border border-zinc-200/90 shadow-sm sm:rounded-2xl'
+          : fillViewport
+            ? 'relative min-h-0 flex-1 rounded-none border-0 shadow-none pb-[env(safe-area-inset-bottom)]'
+            : 'relative rounded-xl border border-zinc-200/90 shadow-sm sm:rounded-2xl'
       }`}
     >
       {/* Hidden shared file inputs */}
@@ -3409,7 +3414,7 @@ export default function BeadStudio({
       {/* ==================== MAIN CANVAS WORKSPACE (75%–85% CANVAS!) ==================== */}
       <div
         className={`relative flex min-h-0 ${
-          fullscreen
+          fullscreen || fillViewport
             ? 'h-0 flex-1'
             : 'h-[58dvh] min-h-[400px] sm:h-[540px] lg:h-[640px]'
         }`}
