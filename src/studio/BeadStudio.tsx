@@ -1865,10 +1865,13 @@ export default function BeadStudio({
       exportedAt: new Date().toISOString(),
     };
     const safeName =
-      title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-') || 'pattern';
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
+        .replace(/^-|-$/g, '') || 'pattern';
     const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
     void saveExportFile({
-      filename: `${safeName}.fusebeads.json`,
+      filename: `${safeName}.fusebeads.io.json`,
       bytes,
       mimeType: 'application/json',
       filterName: 'FuseBeads Project (JSON)',
@@ -1911,7 +1914,9 @@ export default function BeadStudio({
           );
         } else {
           emitStudioToast(
-            isZh ? '文件格式无效，请选择 .fusebeads.json 工程文件' : 'Invalid project file format',
+            isZh
+              ? '文件格式无效，请选择 .fusebeads.io.json 工程文件'
+              : 'Invalid project file format',
             'error'
           );
         }

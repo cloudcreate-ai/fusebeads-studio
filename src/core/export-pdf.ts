@@ -196,8 +196,8 @@ export async function exportTrueScalePdf(options: ExportPdfOptions): Promise<boo
   doc.setTextColor(140, 140, 150);
   doc.text('Generated with FuseBeads Studio · https://fusebeads.io', marginX, pageH - 10);
 
-  const fileSlug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'pattern';
-  const filename = `${fileSlug}-${brand}-${beadSizeMm}mm-1to1.pdf`;
+  const fileSlug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pattern';
+  const filename = `${fileSlug}-${brand}-${beadSizeMm}mm-1to1-fusebeads.io.pdf`;
   const pdfBytes = new Uint8Array(doc.output('arraybuffer'));
 
   return saveExportFile({

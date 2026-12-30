@@ -226,7 +226,7 @@ export async function exportPatternPng(options: ExportPngOptions): Promise<boole
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
     .replace(/^-|-$/g, '');
-  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.png`;
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}-fusebeads.io.png`;
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), 'image/png')
@@ -255,7 +255,7 @@ export async function shareOrSavePatternPng(
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
     .replace(/^-|-$/g, '');
-  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.png`;
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}-fusebeads.io.png`;
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), 'image/png')

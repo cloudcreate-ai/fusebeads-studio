@@ -171,7 +171,7 @@ export async function exportPatternSvg(options: ExportSvgOptions): Promise<boole
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
     .replace(/^-|-$/g, '');
-  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}.svg`;
+  const filename = `${safeName || 'pattern'}-${brand}-${renderMode}-fusebeads.io.svg`;
   const bytes = new TextEncoder().encode(parts.join('\n'));
 
   return saveExportFile({
